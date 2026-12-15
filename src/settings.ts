@@ -137,33 +137,35 @@ function renderWatch() {
   const on = settings?.watch ?? false;
   watchToggle.setAttribute("aria-checked", String(on));
   $("watch-card").dataset.state = on ? "on" : "off";
-  $("watch-hint").textContent = on
-    ? "On. It waits for something to play."
-    : "Your mascot sits at the bottom of the screen and watches with you.";
-
   const st = watchStatus;
   const pill = $("watch-state");
   const text = $("watch-state-text");
   let label = "Off";
   let tone = "off";
+  let hint = on ? "On. It waits for something to play." : "Your mascot sits at the bottom of the screen and watches with you.";
   if (on && st) {
     const where = st.app ? ` in ${st.app}` : "";
+    const what = st.title ? `\u201c${st.title}\u201d` : "the video";
     switch (st.state) {
       case "watching":
-        label = st.title ? `Watching: ${st.title}${where}` : `Watching${where}`;
+        label = `Watching${where}`;
         tone = "live";
+        hint = `On. Watching ${what}${where} with you.`;
         break;
       case "paused":
         label = `Paused${where}`;
         tone = "alert";
+        hint = `On. ${what === "the video" ? "The video" : what} is paused, so it protests until you press play.`;
         break;
       case "asleep":
-        label = "Paused a long time, napping";
+        label = "Napping";
         tone = "wait";
+        hint = "On. The video stayed paused, so it took a nap. Press play to wake it.";
         break;
       case "hidden":
         label = "Hidden for now";
         tone = "wait";
+        hint = "On. The mascot is hidden, so it is not watching.";
         break;
       case "waiting":
         label = "Waiting for a video";
@@ -174,6 +176,7 @@ function renderWatch() {
         tone = "wait";
     }
   }
+  $("watch-hint").textContent = hint;
   text.textContent = label;
   pill.dataset.tone = tone;
   pill.title = label;
