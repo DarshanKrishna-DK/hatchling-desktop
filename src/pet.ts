@@ -62,6 +62,9 @@ const LOW_FPS_PROTEST = 24;
 /** After a move, breathe at the low frame rate for this long, then hold still (0 fps). */
 const LOW_HOLD_AWAKE = 6000;
 const LOW_HOLD_ASLEEP = 4000;
+/** While watching, hold the pose after this long, and breathe again every so often. */
+const WATCH_HOLD = 3000;
+let glanceTimer = 0;
 let stillTimer = 0;
 
 const stage = () => el.stage ?? null;
@@ -119,8 +122,10 @@ function breathe(ms: number) {
   if (reduced) return setMode("still");
   if (mode !== "low") setMode("low");
   window.clearTimeout(stillTimer);
-  // While watching or protesting the loop keeps going (eyes on the screen, stomping): no hold.
-  if (watchPhase === "watching" || watchPhase === "protest") return;
+  // Protest stomps and reaction loops (crying, dancing) keep going: no hold. Plain watching holds
+  // its pose after a moment, with a breath now and then (see glance), which halves the drawing.
+  if (watchPhase === "protest" || (watchPhase === "watching" && reacting)) return;
+  if (watchPhase === "watching") ms = WATCH_HOLD;
   stillTimer = window.setTimeout(() => {
     if (mode === "low") setMode("still");
   }, ms);
@@ -379,6 +384,17 @@ function watchLoop() {
   setState("watch");
   el.removeAttribute("follow-pointer"); // eyes stay on the screen, not on the pointer
   bump(900);
+  glance();
+}
+
+/** Now and then while watching, a few seconds of breathing and blinking between held poses. */
+function glance() {
+  window.clearTimeout(glanceTimer);
+  glanceTimer = window.setTimeout(() => {
+    if (watchPhase !== "watching") return;
+    if (!reacting && mode === "still") breathe(WATCH_HOLD);
+    glance();
+  }, rand(7000, 12000));
 }
 
 async function startWatching() {
