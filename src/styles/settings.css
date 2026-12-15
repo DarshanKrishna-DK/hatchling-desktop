@@ -254,6 +254,11 @@ input[type="text"]:disabled {
 .status[data-kind="error"] {
   color: var(--coral-deep);
 }
+/* The hidden attribute wins over the display rules below (the permission row, notes). */
+[hidden] {
+  display: none !important;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
