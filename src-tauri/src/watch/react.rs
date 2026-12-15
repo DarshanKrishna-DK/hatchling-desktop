@@ -160,7 +160,7 @@ impl Kind {
     /// Per reaction cooldown in seconds (jittered by up to 25 percent).
     fn cooldown(self) -> f64 {
         match self {
-            Kind::Shock => 8.0,
+            Kind::Shock => 12.0,
             Kind::Laugh => 12.0,
             Kind::Cry => 35.0,
             Kind::Fear => 20.0,
@@ -280,9 +280,16 @@ impl Mapper {
 
         // Which cues are present this step, with their strength (0 to 1 above the threshold).
         let over = |v: f32, th: f32| if v >= th { ((v - th) / (1.0 - th)).min(1.0) * 0.7 + 0.3 } else { 0.0 };
-        // A sudden jump in loudness counts too, unless it is just someone starting to talk.
-        let sudden = c.jump_db >= 15.0 && c.level_db > -32.0 && c.speech < 0.5;
-        let bang = over(c.bang, 0.3).max(if sudden { 0.6 } else { 0.0 });
+        // A big sudden jump in loudness counts too, unless it is someone starting to talk, laugh,
+        // cry or clap (those have their own reactions).
+        let voiced = c.speech + c.laugh + c.cry + c.cheer;
+        let sudden = c.jump_db >= 20.0 && c.level_db > -25.0 && voiced < 0.3;
+        // Applause and laughter can score a little as bangs: a bang must be the loudest idea.
+        let bang_cue = if c.bang >= c.cheer.max(c.laugh) { over(c.bang, 0.35) } else { 0.0 };
+        let bang = bang_cue.max(if sudden { 0.6 } else { 0.0 });
+        // A steady beat under strong music, without talking over it, is music to dance to, even
+        // when the model does not name it dance music.
+        let beat = c.bpm.is_some() && s.music >= 0.6 && s.speech < 0.3;
         let crescendo = self
             .levels
             .first()
@@ -296,7 +303,7 @@ impl Mapper {
             over(s.scream, 0.3).max(over(s.scary, 0.3)),
             over(s.tender, 0.3),
             over(s.cheer, 0.3).max(over(s.exciting, 0.45)),
-            if s.music >= 0.45 { over(s.dance, 0.3) } else { 0.0 },
+            if s.music >= 0.45 { over(s.dance, 0.3) } else { 0.0 }.max(if beat { over(s.music, 0.6) * 0.8 } else { 0.0 }),
             over(s.happy_music, 0.35),
             if crescendo { over(s.grand, 0.3).max(over(s.exciting, 0.3)) } else { 0.0 },
             if quiet_long { 0.4 } else { 0.0 },
@@ -425,6 +432,35 @@ mod tests {
 
     fn quiet() -> Cues {
         Cues { level_db: -30.0, speech: 0.6, ..Cues::default() }
+    }
+
+    #[test]
+    fn laughter_starting_after_silence_is_no_shock() {
+        let mut m = Mapper::new(5);
+        feed(&mut m, Cues { level_db: -61.0, ..Cues::default() }, 0.0, 6.0);
+        let r = feed(&mut m, Cues { level_db: -19.0, jump_db: 42.0, laugh: 0.3, speech: 0.33, ..Cues::default() }, 6.0, 7.0);
+        assert!(!r.iter().any(|x| x.name == "shocked"), "{:?}", names(&r));
+    }
+
+    #[test]
+    fn applause_that_scores_a_little_as_a_bang_is_no_shock() {
+        let mut m = Mapper::new(6);
+        let r = feed(&mut m, Cues { level_db: -10.0, cheer: 0.6, bang: 0.4, ..Cues::default() }, 0.0, 20.0);
+        assert!(!r.iter().any(|x| x.name == "shocked"), "{:?}", names(&r));
+    }
+
+    #[test]
+    fn a_steady_beat_under_music_makes_it_dance_at_that_tempo() {
+        let mut got = None;
+        for seed in 0..6 {
+            let mut m = Mapper::new(seed);
+            let r = feed(&mut m, Cues { level_db: -20.0, music: 0.97, bpm: Some(125.0), ..Cues::default() }, 0.0, 30.0);
+            if let Some(d) = r.iter().find(|x| x.name == "dance") {
+                got = Some(d.bpm);
+                break;
+            }
+        }
+        assert_eq!(got, Some(Some(125.0)));
     }
 
     #[test]
