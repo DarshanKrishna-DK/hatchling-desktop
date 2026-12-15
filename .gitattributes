@@ -3,3 +3,5 @@
 *.png binary
 *.ico binary
 *.icns binary
+*.bin binary
+src-tauri/models/*.csv text eol=lf
