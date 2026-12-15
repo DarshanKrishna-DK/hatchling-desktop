@@ -20,6 +20,8 @@ pub struct Config {
     pub sound: bool,
     /// Calm mode: fewer moves and no walks.
     pub calm: bool,
+    /// Watch with me: react to films and series while they play. Off until the user turns it on.
+    pub watch: bool,
     /// Last window position in physical pixels.
     pub position: Option<(i32, i32)>,
     pub hook_enabled: bool,
@@ -33,6 +35,7 @@ impl Default for Config {
             mascot_id: None,
             sound: true,
             calm: false,
+            watch: false,
             position: None,
             hook_enabled: true,
             hook_port: DEFAULT_HOOK_PORT,
@@ -116,6 +119,7 @@ mod tests {
         fs::write(&path, "not json").unwrap();
         let cfg = Config::load(&path);
         assert!(cfg.sound);
+        assert!(!cfg.watch, "Watch with me is off by default");
         assert_eq!(cfg.hook_token.len(), 64);
         cfg.save(&path).unwrap();
         let again = Config::load(&path);

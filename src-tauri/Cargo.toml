@@ -26,6 +26,52 @@ getrandom = "0.4.4"
 tauri-plugin-autostart = "2.7.0"
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-updater = "2.14.1"
+# Watch with me: the YAMNet audio classifier's 1 x 1 convolutions (pure Rust SIMD matrix products).
+matrixmultiply = "0.3"
+
+# Watch with me on Windows: media controls (playing or paused, title, app) and WASAPI loopback audio.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Foundation",
+  "Foundation_Collections",
+  "Media_Control",
+  "Win32_Foundation",
+  "Win32_Media_Audio",
+  "Win32_Media_KernelStreaming",
+  "Win32_Media_Multimedia",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+] }
+
+# Watch with me on macOS: Now Playing through the mediaremote-adapter (works on macOS 15.4 and
+# later), and system audio through ScreenCaptureKit.
+[target.'cfg(target_os = "macos")'.dependencies]
+media-remote = { version = "0.5", default-features = false }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSError", "NSString"] }
+objc2-core-foundation = "0.3"
+objc2-screen-capture-kit = "0.3"
+objc2-core-media = { version = "0.3", features = [
+  "CMBlockBuffer",
+  "CMFormatDescription",
+  "CMSampleBuffer",
+  "CMTime",
+  "objc2-core-audio-types",
+] }
+objc2-core-audio-types = "0.3"
+block2 = "0.6"
+dispatch2 = "0.3"
+
+# The classifier's matrix products are the hot loop of Watch with me: keep them fast in every build.
+[profile.dev.package.matrixmultiply]
+opt-level = 3
+
+[profile.release.package.matrixmultiply]
+opt-level = 3
+
+[profile.release.package.hatchling-desktop]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

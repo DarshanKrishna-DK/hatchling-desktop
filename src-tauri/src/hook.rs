@@ -11,10 +11,12 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Moves the hook accepts. The same list as the mascot's states.
+/// Moves the hook accepts: the mascot's states. Renderers without the newer expression states
+/// play the closest older one instead (see FALLBACK in src/pet.ts).
 pub const MOVES: &[&str] = &[
     "idle", "welcome", "wave", "bounce", "celebrate", "think", "loading", "success", "error", "sleep",
-    "look", "wink", "walk",
+    "look", "wink", "walk", "watch", "laugh", "cry", "shocked", "scared", "nervous", "awe", "love", "shy",
+    "cheer", "clap", "dance", "angry", "protest", "yawn", "bored",
 ];
 
 /// Minimum gap between two accepted moves, so a runaway script cannot flood the mascot.
@@ -183,7 +185,7 @@ mod tests {
 
     #[test]
     fn unknown_move_and_routes() {
-        assert_eq!(run("POST", "/move/dance", &[("Host", "localhost:47815"), ("x-token", TOKEN)]).status, 404);
+        assert_eq!(run("POST", "/move/moonwalk", &[("Host", "localhost:47815"), ("x-token", TOKEN)]).status, 404);
         assert_eq!(run("GET", "/move/wave", &[("Host", "localhost:47815"), ("x-token", TOKEN)]).status, 404);
         assert_eq!(run("GET", "/status", &[("Host", "localhost:47815"), ("x-token", TOKEN)]).status, 200);
         assert_eq!(run("DELETE", "/status", &[("Host", "localhost:47815"), ("x-token", TOKEN)]).status, 405);

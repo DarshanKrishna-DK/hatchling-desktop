@@ -53,6 +53,9 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi", "app", "dmg"],
+    "resources": {
+      "models/THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md"
+    },
     "createUpdaterArtifacts": true,
     "publisher": "Hatchling",
     "homepage": "https://get-hatchling.com",

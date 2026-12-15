@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The mascot window and the settings window. App commands (get_settings, set_mascot, open_link, new_hook_token, play_move) are checked in Rust.",
+  "description": "The mascot window and the settings window. App commands (get_settings, set_mascot, open_link, new_hook_token, play_move, set_watch, get_watch_status, open_privacy_settings) are checked in Rust.",
   "windows": ["main", "settings"],
   "permissions": [
     "core:default",

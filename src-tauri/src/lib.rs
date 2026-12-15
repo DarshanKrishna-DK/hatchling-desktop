@@ -4,6 +4,7 @@
 mod config;
 mod hook;
 mod idle;
+mod watch;
 
 use config::Config;
 use serde::Serialize;
@@ -47,6 +48,7 @@ const TRAY_MOVES: &[(&str, &str)] = &[
 struct TrayItems {
     sound: CheckMenuItem<Wry>,
     calm: CheckMenuItem<Wry>,
+    watch: CheckMenuItem<Wry>,
     autostart: CheckMenuItem<Wry>,
     hide: MenuItem<Wry>,
     update: MenuItem<Wry>,
@@ -63,6 +65,7 @@ struct AppState {
     tray: Mutex<Option<TrayItems>>,
     pending_update: Mutex<Option<Update>>,
     updating: AtomicBool,
+    watch: Arc<watch::Shared>,
 }
 
 impl AppState {
@@ -109,6 +112,7 @@ struct Settings {
     mascot_id: Option<String>,
     sound: bool,
     calm: bool,
+    watch: bool,
     hook_enabled: bool,
     hook_port: Option<u16>,
     hook_token: String,
@@ -123,6 +127,7 @@ fn settings_of(app: &AppHandle) -> Settings {
         mascot_id: cfg.mascot_id,
         sound: cfg.sound,
         calm: cfg.calm,
+        watch: cfg.watch,
         hook_enabled: cfg.hook_enabled,
         hook_port: *st.hook_port.lock().unwrap(),
         hook_token: st.token.lock().map(|t| t.clone()).unwrap_or_default(),
@@ -195,6 +200,47 @@ fn play_move(app: AppHandle, name: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Turn Watch with me on or off (settings window and tray).
+#[tauri::command]
+fn set_watch(app: AppHandle, enabled: bool) -> bool {
+    apply_watch(&app, enabled);
+    // On macOS, listening needs the Screen Recording permission; ask when it is turned on.
+    !enabled || watch::request_permission()
+}
+
+#[tauri::command]
+fn get_watch_status(app: AppHandle) -> watch::Status {
+    state(&app).watch.status.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+/// macOS: open System Settings at Screen Recording, where Watch with me's audio permission lives.
+#[tauri::command]
+fn open_privacy_settings(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        return app
+            .opener()
+            .open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture", None::<&str>)
+            .map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Ok(())
+    }
+}
+
+fn apply_watch(app: &AppHandle, enabled: bool) {
+    let st = state(app);
+    st.cfg.lock().unwrap().watch = enabled;
+    st.save();
+    st.watch.enabled.store(enabled, Ordering::SeqCst);
+    st.with_tray(|t| {
+        let _ = t.watch.set_checked(enabled);
+    });
+    broadcast_settings(app);
+}
+
 fn send_move(app: &AppHandle, name: &str) {
     if state(app).hidden.load(Ordering::SeqCst) {
         return;
@@ -247,6 +293,7 @@ fn hide_for_an_hour(app: &AppHandle) {
     let st = state(app);
     let ticket = st.hide_gen.fetch_add(1, Ordering::SeqCst) + 1;
     st.hidden.store(true, Ordering::SeqCst);
+    st.watch.hidden.store(true, Ordering::SeqCst);
     let _ = app.emit_to(PET, "pet:visibility", false);
     if let Some(win) = pet(app) {
         let _ = win.hide();
@@ -267,6 +314,7 @@ fn show_pet(app: &AppHandle) {
     let st = state(app);
     st.hide_gen.fetch_add(1, Ordering::SeqCst);
     st.hidden.store(false, Ordering::SeqCst);
+    st.watch.hidden.store(false, Ordering::SeqCst);
     if let Some(win) = pet(app) {
         let _ = win.show();
     }
@@ -323,6 +371,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let change = MenuItem::with_id(app, "change", "Change mascot…", true, None::<&str>)?;
     let sound = CheckMenuItem::with_id(app, "sound", "Sound", true, cfg.sound, None::<&str>)?;
     let calm = CheckMenuItem::with_id(app, "calm", "Calm mode", true, cfg.calm, None::<&str>)?;
+    let watch = CheckMenuItem::with_id(app, "watch", "Watch with me", true, cfg.watch, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start at login", true, autostart_on, None::<&str>)?;
     let hide = MenuItem::with_id(app, "hide", "Hide for an hour", true, None::<&str>)?;
     let corner = MenuItem::with_id(app, "corner", "Move to the corner", true, None::<&str>)?;
@@ -335,6 +384,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &change,
             &pick,
             &PredefinedMenuItem::separator(app)?,
+            &watch,
             &sound,
             &calm,
             &autostart,
@@ -364,7 +414,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     }
     builder.build(app)?;
 
-    *state(app).tray.lock().unwrap() = Some(TrayItems { sound, calm, autostart, hide, update });
+    *state(app).tray.lock().unwrap() = Some(TrayItems { sound, calm, watch, autostart, hide, update });
     Ok(())
 }
 
@@ -372,6 +422,15 @@ fn on_menu(app: &AppHandle, id: &str) {
     let st = state(app);
     match id {
         "change" => open_settings(app),
+        "watch" => {
+            let mut on = false;
+            st.with_tray(|t| on = t.watch.is_checked().unwrap_or(false));
+            apply_watch(app, on);
+            if on && !watch::request_permission() {
+                // macOS: without Screen Recording it still watches and protests, but cannot hear.
+                open_settings(app);
+            }
+        }
         "sound" | "calm" => {
             // Check items flip themselves when clicked; read the new value.
             let mut on = false;
@@ -602,7 +661,16 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![get_settings, set_mascot, open_link, new_hook_token, play_move])
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            set_mascot,
+            open_link,
+            new_hook_token,
+            play_move,
+            set_watch,
+            get_watch_status,
+            open_privacy_settings
+        ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -611,6 +679,8 @@ pub fn run() {
             let cfg = Config::load(&path);
             let _ = cfg.save(&path);
             let token = Arc::new(Mutex::new(cfg.hook_token.clone()));
+            let watch_shared = Arc::new(watch::Shared::default());
+            watch_shared.enabled.store(cfg.watch, Ordering::SeqCst);
             app.manage(AppState {
                 cfg: Mutex::new(cfg),
                 path,
@@ -622,6 +692,7 @@ pub fn run() {
                 tray: Mutex::new(None),
                 pending_update: Mutex::new(None),
                 updating: AtomicBool::new(false),
+                watch: watch_shared.clone(),
             });
 
             let handle = app.handle().clone();
@@ -633,6 +704,15 @@ pub fn run() {
             start_hook(&handle);
             spawn_presence(&handle);
             spawn_update_checks(&handle);
+            let watch_app = handle.clone();
+            watch::spawn(watch_shared, move |out| match out {
+                watch::Out::Pet(v) => {
+                    let _ = watch_app.emit_to(PET, "pet:watch", v);
+                }
+                watch::Out::Status(s) => {
+                    let _ = watch_app.emit_to(SETTINGS, "watch:status", s);
+                }
+            });
             if std::env::args().any(|a| a == "--settings") {
                 open_settings(&handle);
             }
