@@ -225,6 +225,16 @@ function wake() {
   if (!asleep) return;
   asleep = false;
   doMove("welcome", calm);
+  const back = nap?.home;
+  nap = null;
+  if (back && watchPhase === "off") {
+    // It nodded off in the middle of the screen during a pause: walk home after the hello.
+    window.setTimeout(async () => {
+      if (asleep || watchPhase !== "off" || walking || dragging) return;
+      if (!mayWalk()) await win.setPosition(new PhysicalPosition(back.x, back.y)).catch(() => {});
+      else await walkTo(back.x, { targetY: back.y });
+    }, 1700);
+  }
 }
 
 // ---------- Walking along the screen edge ----------
@@ -329,6 +339,8 @@ async function walk() {
 /** Where the mascot was before the video started, and its watching seat at the bottom edge. */
 let home: { x: number; y: number } | null = null;
 let seat: { x: number; y: number } | null = null;
+/** Fell asleep in the middle during a long pause and the video went away: where to go after. */
+let nap: { home: { x: number; y: number } | null; seat: { x: number; y: number } | null } | null = null;
 let reactTimer = 0;
 let reacting: string | null = null;
 /** Bumps on every watch event, so the steps of an older one stop. */
@@ -373,15 +385,25 @@ async function startWatching() {
   const gen = ++watchGen;
   walking?.cancel();
   window.clearTimeout(reactTimer);
+  const wasAsleep = asleep;
   asleep = false;
   watchPhase = "watching";
+  const after = nap;
+  nap = null;
+  if (wasAsleep) {
+    // Woken by the video: a hello before getting back to it.
+    setState("welcome");
+    bump(2200);
+    await wait(1600);
+    if (gen !== watchGen) return;
+  }
   const g = await screenGeometry();
   if (!g || gen !== watchGen) return;
-  if (!home) home = { x: g.pos.x, y: g.pos.y };
-  seat = { x: g.pos.x, y: g.bottomY };
-  // Settle at the bottom edge (it usually sits there already).
-  if (Math.abs(g.pos.y - g.bottomY) > 2) {
-    if (reduced) await win.setPosition(new PhysicalPosition(seat.x, seat.y)).catch(() => {});
+  if (!home) home = after?.home ?? { x: g.pos.x, y: g.pos.y };
+  seat = after?.seat ?? { x: g.pos.x, y: g.bottomY };
+  // Settle in the seat at the bottom edge (it usually sits there already).
+  if (Math.abs(g.pos.y - seat.y) > 2 || Math.abs(g.pos.x - seat.x) > 8) {
+    if (!mayWalk()) await win.setPosition(new PhysicalPosition(seat.x, seat.y)).catch(() => {});
     else await walkTo(seat.x, { targetY: seat.y });
   }
   if (gen !== watchGen) return;
@@ -492,9 +514,16 @@ async function stopWatching() {
   window.clearTimeout(reactTimer);
   el.setAttribute("follow-pointer", "");
   const back = home;
+  if (napping) {
+    // Let it nap where it fell asleep; it goes back when it wakes, or to its seat if a video
+    // starts again.
+    nap = { home, seat };
+    home = null;
+    seat = null;
+    return;
+  }
   home = null;
   seat = null;
-  if (napping) return; // let it nap; the usual wake rules apply again
   await turn(0);
   if (back && gen === watchGen) {
     const g = await screenGeometry();
