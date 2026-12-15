@@ -108,7 +108,7 @@ h1 {
 }
 .card-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 10px;
@@ -124,6 +124,7 @@ h2 {
 }
 .body {
   margin: 0 0 12px;
+  font-size: 13px;
   color: var(--ink-soft);
 }
 .note {
@@ -132,21 +133,65 @@ h2 {
   color: var(--muted);
 }
 
-/* ---------- Mascot picker ---------- */
-.preview-row {
-  display: grid;
-  grid-template-columns: 120px 1fr;
-  gap: 16px;
-  align-items: start;
+/* ---------- Pills ---------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 60%;
+  margin: 0;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--paper);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
 }
-.preview {
-  width: 120px;
-  height: 132px;
+.pill strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--ink);
+}
+.pill-label {
+  flex: none;
+}
+.state .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
+  transition:
+    background-color 240ms var(--ease),
+    box-shadow 240ms var(--ease);
+}
+.state[data-on="true"] {
+  color: var(--green);
+  background: var(--green-tint);
+  border-color: var(--green-tint);
+}
+.state[data-on="true"] .dot {
+  background: var(--green);
+  box-shadow: 0 0 0 3px rgb(31 138 76 / 0.16);
+}
+
+/* ---------- Mascot picker ---------- */
+.stage {
+  position: relative;
+  height: 168px;
+  margin-bottom: 14px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
   border-radius: 18px;
-  background: radial-gradient(80% 60% at 50% 85%, var(--paper-deep), var(--paper));
+  background:
+    radial-gradient(60% 46% at 50% 92%, rgb(17 17 16 / 0.07), transparent 70%),
+    radial-gradient(90% 80% at 50% 100%, var(--paper-deep), var(--paper));
+  border: 1px solid var(--line-soft);
+  overflow: hidden;
 }
 .pick {
   display: grid;
@@ -195,7 +240,7 @@ input[type="text"]:disabled {
 }
 .status {
   margin: 0;
-  min-height: 3em;
+  min-height: 3em; /* two lines, so the buttons never jump */
   font-size: 12px;
   color: var(--muted);
   transition: color 180ms var(--ease);
@@ -214,6 +259,22 @@ input[type="text"]:disabled {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 4px;
+}
+/* Two equal buttons on one row: they share the width and never wrap. */
+.split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 2px;
+}
+.split .btn {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---------- Buttons ---------- */
@@ -303,13 +364,16 @@ input[type="text"]:disabled {
   background: var(--paper-deep);
 }
 .chips {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
 .chip {
-  height: 32px;
-  padding: 0 14px;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  white-space: nowrap;
 }
 .chip:hover {
   border-color: var(--coral);

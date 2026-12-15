@@ -19,32 +19,31 @@
       <section class="card" aria-labelledby="mascot-title">
         <div class="card-head">
           <h2 id="mascot-title">Mascot</h2>
-          <p class="hint">Showing <strong id="current-name">Gundu</strong></p>
+          <p class="pill"><span class="pill-label">On your desktop</span> <strong id="current-name">Gundu</strong></p>
         </div>
 
-        <div class="preview-row">
-          <div class="preview" aria-live="polite">
-            <hatchling-mascot id="preview" size="112" state="idle" orbit="false" sound="off"></hatchling-mascot>
-          </div>
-          <form class="pick" id="pick" novalidate>
-            <label for="mascot-input">Mascot id or link</label>
-            <input
-              id="mascot-input"
-              name="mascot"
-              type="text"
-              inputmode="url"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="Paste from get-hatchling.com"
-              aria-describedby="pick-status"
-            />
-            <p class="status" id="pick-status" role="status">Paste the id of a mascot you saved on get-hatchling.com, or an embed snippet that has one.</p>
-            <div class="actions">
-              <button type="submit" class="btn primary" id="use" disabled>Use this mascot</button>
-              <button type="button" class="btn" id="use-gundu">Use Gundu</button>
-            </div>
-          </form>
+        <div class="stage" aria-live="polite">
+          <hatchling-mascot id="preview" size="150" state="idle" orbit="false" sound="off"></hatchling-mascot>
         </div>
+
+        <form class="pick" id="pick" novalidate>
+          <label for="mascot-input">Mascot id or link</label>
+          <input
+            id="mascot-input"
+            name="mascot"
+            type="text"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Paste from get-hatchling.com"
+            aria-describedby="pick-status"
+          />
+          <p class="status" id="pick-status" role="status">Paste the id of a mascot you saved on get-hatchling.com, or an embed snippet that has one.</p>
+          <div class="split">
+            <button type="submit" class="btn primary" id="use" disabled>Use this mascot</button>
+            <button type="button" class="btn" id="use-gundu">Use Gundu</button>
+          </div>
+        </form>
         <p class="note">Mascots on the Free plan show the Hatchling mark and badge, just as they do on the web. <button type="button" class="link" data-href="https://get-hatchling.com/pricing">See plans</button></p>
       </section>
 
@@ -65,7 +64,7 @@
       <section class="card" aria-labelledby="hook-title">
         <div class="card-head">
           <h2 id="hook-title">Local hook</h2>
-          <p class="hint" id="hook-state">Off</p>
+          <p class="pill state" id="hook-state" data-on="false"><span class="dot" aria-hidden="true"></span><span id="hook-state-text">Off</span></p>
         </div>
         <p class="body">Other tools on this computer, such as Claude Code hooks, can make your mascot move. Only programs on this computer that know the token can reach it.</p>
         <div class="field">

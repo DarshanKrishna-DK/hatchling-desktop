@@ -129,7 +129,8 @@ $("moves").addEventListener("click", (e) => {
 
 function renderHook() {
   const port = settings.hookPort;
-  $("hook-state").textContent = port ? `On, port ${port}` : "Off";
+  $("hook-state-text").textContent = port ? `On, port ${port}` : "Off";
+  $("hook-state").dataset.on = String(Boolean(port));
   $("token").textContent = tokenShown ? settings.hookToken : "•".repeat(16);
   $("show-token").textContent = tokenShown ? "Hide" : "Show";
   $("show-token").setAttribute("aria-pressed", String(tokenShown));
