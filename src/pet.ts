@@ -406,7 +406,7 @@ function react(r: Reaction) {
   window.clearTimeout(returnTimer);
   reacting = r.name;
   const played = playState(r.name);
-  if (r.name === "dance" && r.bpm) stage()?.setTempo?.(r.bpm);
+  if (r.name === "dance" && r.bpm) el.tempo = Math.round(Math.min(180, Math.max(60, r.bpm)));
   const span = LOOPS.has(r.name) ? Math.max(1500, r.holdMs) : (ONE_SHOT[played] ?? ONE_SHOT[r.name] ?? 2000);
   bump(span + 300);
   reactTimer = window.setTimeout(watchLoop, span);

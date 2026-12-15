@@ -60,8 +60,6 @@ export interface StageLike {
   renderFrame(): void;
   /** Camera distance multiplier (1 = framed shot). Optional in older engines. */
   setZoom?(factor: number): void;
-  /** Dance tempo in beats per minute, where the engine supports it. */
-  setTempo?(bpm: number): void;
   mascot: {
     update(dt: number): void;
     readonly state: string;
@@ -69,7 +67,8 @@ export interface StageLike {
   } | null;
 }
 
-export type MascotEl = HatchlingMascotElement & { readonly stage?: StageLike | null };
+/** tempo: dance speed in beats per minute (get-hatchling 0.5 and later; ignored before). */
+export type MascotEl = HatchlingMascotElement & { readonly stage?: StageLike | null; tempo?: number };
 
 export const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
