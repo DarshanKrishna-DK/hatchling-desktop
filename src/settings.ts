@@ -8,11 +8,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { findMascotId, GUNDU_JSON } from "./gundu";
+import { governPreview } from "./preview-governor";
 import { getSettings, routeLinksToBrowser, type MascotEl, type Settings, type WatchStatus } from "./shared";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const preview = $<MascotEl>("preview");
+const win = getCurrentWindow();
+
+// The preview draws at 30 fps while you use the window, 12 fps while it sits in front untouched,
+// and not at all while the window is in the background, hidden or minimised (see preview-governor.ts).
+const governor = governPreview(preview);
+void win.onFocusChanged(({ payload }) => governor.setFocused(payload)).catch(() => {});
+
 const input = $<HTMLInputElement>("mascot-input");
 const status = $<HTMLParagraphElement>("pick-status");
 const useBtn = $<HTMLButtonElement>("use");
@@ -293,8 +301,12 @@ async function main() {
   });
   // Show the window once it has drawn, so it never flashes an empty frame.
   requestAnimationFrame(() => {
-    const w = getCurrentWindow();
-    void w.show().then(() => w.setFocus());
+    void win
+      .show()
+      .then(() => win.setFocus())
+      .then(() => win.isFocused())
+      .then((f) => governor.setFocused(f))
+      .catch(() => {});
   });
 }
 
