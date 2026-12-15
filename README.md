@@ -66,6 +66,7 @@ Everything else is in the tray menu (Windows) or menu bar menu (macOS):
 - **Change mascot…** opens a small window where you paste a mascot id or link from get-hatchling.com.
 - **Pick a move** plays any move right away: wave, say hello, bounce, celebrate, cheer, think, look around, wink, take a walk, nap or rest.
 - **Sound** turns the little sounds on or off.
+- **Watch with me** lets it watch films, series and anime with you (off until you turn it on, see below).
 - **Calm mode** keeps it to the occasional look or wink, with no walks.
 - **Start at login** opens Hatchling Desktop when you sign in.
 - **Hide for an hour** tucks it away; it comes back by itself, or choose **Show now**.
@@ -75,6 +76,19 @@ Everything else is in the tray menu (Windows) or menu bar menu (macOS):
 Cannot find the tray icon? Open Hatchling Desktop again from the Start menu (Windows) or Applications (macOS) and the mascot comes back. On Windows you can also open the settings window directly with `"%LOCALAPPDATA%\Hatchling Desktop\hatchling-desktop.exe" --settings`.
 
 If your computer is set to reduce motion (Windows: Settings > Accessibility > Visual effects > Animation effects; macOS: System Settings > Accessibility > Display > Reduce motion), the mascot holds still poses and never walks.
+
+### Watch with me
+
+Turn on **Watch with me** in the tray menu or in the settings window (**Change mascot…**). When a film, series or anime plays, your mascot sits at the bottom of the screen, turns towards the video and watches. It reacts to what is going on: it laughs at funny scenes, cries at sad ones, gasps at explosions, gets nervous or scared when the music turns scary, shows some love during tender moments, claps and cheers with a crowd and dances when the music has a beat. Most of the time it just watches.
+
+Pause the video and it gets cross, walks to the middle of the screen and stomps around with a sign showing a play button until you press play. Then it cheers and goes back to its seat. Leave it paused for about a minute and a half and it gives up: it gets bored, yawns and falls asleep, and wakes up when the video plays again. In calm mode, or with reduced motion, it stays where it is and shows all of this with its face.
+
+**What it listens to, and where that goes.** It checks the system's media controls (the same ones the media keys and the volume flyout use) to see whether something is playing, and its title. While something plays, it listens to the sound your computer plays and sorts it into kinds of sound (laughter, crying, music, applause, explosions and so on) with [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet), a small open model that runs inside the app. Everything happens on your computer. Nothing is recorded, saved or sent anywhere, and nothing is analysed while nothing plays.
+
+- **Windows 10 and 11:** works with videos in Chrome, Edge, Firefox and other browsers (YouTube, Netflix, Crunchyroll, Prime Video and other sites that use the browser's media controls), and with apps such as VLC, Media Player, Films & TV and the Netflix app. No permission is needed. Music players such as Spotify are ignored.
+- **macOS:** whether something plays comes from Now Playing, read through the open source [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter), because macOS 15.4 and later only let Apple's own programs read Now Playing directly. To hear the sound, macOS asks for the **Screen Recording** permission (System Settings > Privacy & Security > Screen & System Audio Recording). Only the sound is used. If you say no, your mascot still watches and protests when you pause, but it cannot react to scenes.
+
+What it cannot do: it hears the sound, it does not see the picture, so a silent scare or a quiet joke goes past it. Sound from other apps playing at the same time (a call, a game) mixes in. A video that does not report itself to the system's media controls is not noticed. It is a guess from sound, so now and then it laughs at the wrong moment, like the rest of us.
 
 ### Using your own mascot
 
@@ -109,7 +123,7 @@ curl http://127.0.0.1:47815/status -H "x-token: YOUR_TOKEN"
 | More than one move in 150 ms | `429` |
 | Request sent from a web page (has an `Origin` header) or to a host name other than `127.0.0.1` or `localhost` | `403` |
 
-Moves: `idle`, `welcome`, `wave`, `bounce`, `celebrate`, `think`, `loading`, `success`, `error`, `sleep`, `look`, `wink`, `walk`.
+Moves: `idle`, `welcome`, `wave`, `bounce`, `celebrate`, `think`, `loading`, `success`, `error`, `sleep`, `look`, `wink`, `walk`, and the expressions `watch`, `laugh`, `cry`, `shocked`, `scared`, `nervous`, `awe`, `love`, `shy`, `cheer`, `clap`, `dance`, `angry`, `protest`, `yawn`, `bored`. Mascots drawn by an older engine show the closest older move for an expression it does not have yet.
 
 Making a new token in the app stops the old one from working at once.
 
@@ -137,6 +151,8 @@ Add this to `~/.claude/settings.json` to have your mascot think while Claude wor
 - **The window** is transparent, frameless and always on top. On macOS, transparency uses `macOSPrivateApi`, which is allowed for apps outside the Mac App Store.
 - **Updates** use the Tauri updater. Every update is checked against our own signing key (minisign) before it installs. This is separate from Apple and Microsoft signing and works without them.
 
+- **Watch with me** runs in one background thread that only does real work while a video plays: it asks the media controls twice a second, captures system audio (WASAPI loopback on Windows, ScreenCaptureKit on macOS), turns it into 16 kHz mono and runs YAMNet every half second. YAMNet runs in plain Rust (no ML runtime): the official weights with batch norm folded in, stored as 8-bit integers (3.8 MB, `scripts/yamnet-convert.py`). A small rule set turns the sound scores into reactions, with smoothing, cooldowns and some chance, so the mascot reacts when something clearly happens and otherwise watches. Third-party notices are in `src-tauri/models/THIRD-PARTY-NOTICES.md` and ship with the app.
+
 ## Building it yourself
 
 You need Node.js 20 or later and Rust (stable). On Windows, WebView2 is already part of Windows 10 and 11.
@@ -145,7 +161,7 @@ You need Node.js 20 or later and Rust (stable). On Windows, WebView2 is already 
 npm install
 npm run tauri dev      # run with live reload
 npm run tauri build    # installers in src-tauri/target/release/bundle/
-npm test               # Rust unit tests (config and local hook)
+npm test               # Rust unit tests (config, local hook, Watch with me)
 ```
 
 A local build without the updater key prints a warning about `TAURI_SIGNING_PRIVATE_KEY` and skips the update signature. That is fine for testing. To sign locally, set `TAURI_SIGNING_PRIVATE_KEY` to the contents of `.secrets/updater.key` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to the contents of `.secrets/updater.key.password`.
