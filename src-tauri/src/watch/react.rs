@@ -135,6 +135,8 @@ impl Rng {
 
 /// Gap after any reaction before the next one (seconds). A sudden bang may cut in sooner.
 pub const GLOBAL_GAP: f64 = 6.0;
+/// Seconds after play or resume before a loudness jump alone can startle it.
+const SETTLE: f64 = 6.0;
 const BANG_GAP: f64 = 2.5;
 /// With nothing to react to for this long, a quiet moment may bring a yawn or a moment of awe.
 const QUIET_AFTER: f64 = 150.0;
@@ -283,7 +285,9 @@ impl Mapper {
         // A big sudden jump in loudness counts too, unless it is someone starting to talk, laugh,
         // cry or clap (those have their own reactions).
         let voiced = c.speech + c.laugh + c.cry + c.cheer;
-        let sudden = c.jump_db >= 20.0 && c.level_db > -25.0 && voiced < 0.3;
+        // Not in the first seconds after play or resume: the sound coming back is no surprise.
+        let settled = now - self.started >= SETTLE;
+        let sudden = settled && c.jump_db >= 20.0 && c.level_db > -25.0 && voiced < 0.3;
         // Applause and laughter can score a little as bangs: a bang must be the loudest idea.
         let bang_cue = if c.bang >= c.cheer.max(c.laugh) { over(c.bang, 0.35) } else { 0.0 };
         let bang = bang_cue.max(if sudden { 0.6 } else { 0.0 });
@@ -432,6 +436,15 @@ mod tests {
 
     fn quiet() -> Cues {
         Cues { level_db: -30.0, speech: 0.6, ..Cues::default() }
+    }
+
+    #[test]
+    fn sound_coming_back_after_resume_is_no_shock() {
+        let mut m = Mapper::new(9);
+        feed(&mut m, quiet(), 0.0, 20.0);
+        m.reset();
+        let r = feed(&mut m, Cues { level_db: -12.0, jump_db: 30.0, ..Cues::default() }, 20.0, 24.0);
+        assert!(r.is_empty(), "{:?}", names(&r));
     }
 
     #[test]
