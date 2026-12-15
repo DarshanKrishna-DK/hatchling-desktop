@@ -1,0 +1,91 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Hatchling Desktop",
+  "mainBinaryName": "hatchling-desktop",
+  "version": "0.1.0",
+  "identifier": "com.get-hatchling.desktop",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "macOSPrivateApi": true,
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "url": "index.html",
+        "title": "Hatchling",
+        "width": 168,
+        "height": 184,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "fullscreen": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "focus": false,
+        "visibleOnAllWorkspaces": true,
+        "acceptFirstMouse": true,
+        "dragDropEnabled": false,
+        "backgroundThrottling": "disabled",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
+      }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "font-src": "'self' data:",
+        "img-src": "'self' data: blob:",
+        "connect-src": "'self' ipc: http://ipc.localhost https://get-hatchling.com"
+      },
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi", "app", "dmg"],
+    "createUpdaterArtifacts": true,
+    "publisher": "Hatchling",
+    "homepage": "https://get-hatchling.com",
+    "category": "Entertainment",
+    "copyright": "Copyright 2026 Hatchling",
+    "shortDescription": "Your Hatchling mascot, living at the edge of your screen.",
+    "longDescription": "Hatchling Desktop puts your Hatchling mascot on your desktop. It idles, looks around, naps when you step away, celebrates when you click it and takes a short walk now and then.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "11.0"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBFOTBGQUM5NkJDRUYwMTYKUldRVzhNNXJ5ZnFRRG5xUHZJd2Rzb0wvbVVDVjIvNDQ5U2dhMmY3dFBjWVZyNEoyNUM1NVFHUmMK",
+      "endpoints": [
+        "https://github.com/DarshanKrishna-DK/hatchling-desktop/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hatchling Desktop</title>
+    <script type="module" src="/src/settings.ts"></script>
+  </head>
+  <body>
+    <main class="page">
+      <header class="top">
+        <div>
+          <p class="eyebrow">Hatchling Desktop</p>
+          <h1>Your desktop mascot</h1>
+        </div>
+        <span class="version" id="version"></span>
+      </header>
+
+      <section class="card" aria-labelledby="mascot-title">
+        <div class="card-head">
+          <h2 id="mascot-title">Mascot</h2>
+          <p class="hint">Showing <strong id="current-name">Gundu</strong></p>
+        </div>
+
+        <div class="preview-row">
+          <div class="preview" aria-live="polite">
+            <hatchling-mascot id="preview" size="112" state="idle" orbit="false" sound="off"></hatchling-mascot>
+          </div>
+          <form class="pick" id="pick" novalidate>
+            <label for="mascot-input">Mascot id or link</label>
+            <input
+              id="mascot-input"
+              name="mascot"
+              type="text"
+              inputmode="url"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Paste from get-hatchling.com"
+              aria-describedby="pick-status"
+            />
+            <p class="status" id="pick-status" role="status">Paste the id of a mascot you saved on get-hatchling.com, or an embed snippet that has one.</p>
+            <div class="actions">
+              <button type="submit" class="btn primary" id="use" disabled>Use this mascot</button>
+              <button type="button" class="btn" id="use-gundu">Use Gundu</button>
+            </div>
+          </form>
+        </div>
+        <p class="note">Mascots on the Free plan show the Hatchling mark and badge, just as they do on the web. <button type="button" class="link" data-href="https://get-hatchling.com/pricing">See plans</button></p>
+      </section>
+
+      <section class="card" aria-labelledby="moves-title">
+        <div class="card-head">
+          <h2 id="moves-title">Try a move</h2>
+        </div>
+        <div class="chips" id="moves">
+          <button type="button" class="chip" data-move="wave">Wave</button>
+          <button type="button" class="chip" data-move="celebrate">Celebrate</button>
+          <button type="button" class="chip" data-move="wink">Wink</button>
+          <button type="button" class="chip" data-move="think">Think</button>
+          <button type="button" class="chip" data-move="walk">Take a walk</button>
+          <button type="button" class="chip" data-move="sleep">Nap</button>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="hook-title">
+        <div class="card-head">
+          <h2 id="hook-title">Local hook</h2>
+          <p class="hint" id="hook-state">Off</p>
+        </div>
+        <p class="body">Other tools on this computer, such as Claude Code hooks, can make your mascot move. Only programs on this computer that know the token can reach it.</p>
+        <div class="field">
+          <span class="label">Token</span>
+          <div class="token-row">
+            <code id="token" class="mono">••••••••••••••••</code>
+            <button type="button" class="btn small" id="show-token" aria-pressed="false">Show</button>
+            <button type="button" class="btn small" id="copy-token">Copy</button>
+          </div>
+        </div>
+        <div class="field">
+          <span class="label">Try it</span>
+          <pre class="mono example" id="example"></pre>
+          <div class="actions">
+            <button type="button" class="btn small" id="copy-example">Copy command</button>
+            <button type="button" class="btn small quiet" id="new-token">Make a new token</button>
+          </div>
+        </div>
+        <p class="note" id="config-path"></p>
+      </section>
+
+      <footer class="foot">
+        <button type="button" class="link" data-href="https://get-hatchling.com">get-hatchling.com</button>
+        <span aria-hidden="true">·</span>
+        <button type="button" class="link" data-href="https://get-hatchling.com/docs">Docs</button>
+      </footer>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,28 @@
+/* The mascot window is transparent: only the mascot (and, when the plan asks for it, its badge) shows. */
+:root {
+  color-scheme: light;
+  background: transparent;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.stage {
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+hatchling-mascot {
+  cursor: grab;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+hatchling-mascot:active {
+  cursor: grabbing;
+}

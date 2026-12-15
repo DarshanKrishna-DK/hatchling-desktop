@@ -1,0 +1,656 @@
+//! Hatchling Desktop: a small, transparent, always-on-top window where your Hatchling mascot
+//! lives at the edge of the screen, with a tray (menu bar) icon for everything else.
+
+mod config;
+mod hook;
+mod idle;
+
+use config::Config;
+use serde::Serialize;
+use serde_json::json;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::tray::TrayIconBuilder;
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
+};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
+
+/// The mascot naps after this long without keyboard or mouse input anywhere.
+const SLEEP_AFTER_SECS: u64 = 10 * 60;
+const HIDE_FOR: Duration = Duration::from_secs(60 * 60);
+/// The cursor counts as "near" within this many logical pixels of the window.
+const NEAR_PX: f64 = 140.0;
+const PET: &str = "main";
+const SETTINGS: &str = "settings";
+
+/// Moves offered in the tray, with their menu labels.
+const TRAY_MOVES: &[(&str, &str)] = &[
+    ("wave", "Wave"),
+    ("welcome", "Say hello"),
+    ("bounce", "Bounce"),
+    ("celebrate", "Celebrate"),
+    ("success", "Cheer"),
+    ("think", "Think"),
+    ("look", "Look around"),
+    ("wink", "Wink"),
+    ("walk", "Take a walk"),
+    ("sleep", "Nap"),
+    ("idle", "Rest"),
+];
+
+struct TrayItems {
+    sound: CheckMenuItem<Wry>,
+    calm: CheckMenuItem<Wry>,
+    autostart: CheckMenuItem<Wry>,
+    hide: MenuItem<Wry>,
+    update: MenuItem<Wry>,
+}
+
+struct AppState {
+    cfg: Mutex<Config>,
+    path: PathBuf,
+    token: Arc<Mutex<String>>,
+    hook_port: Mutex<Option<u16>>,
+    hidden: AtomicBool,
+    hide_gen: AtomicU64,
+    save_gen: AtomicU64,
+    tray: Mutex<Option<TrayItems>>,
+    pending_update: Mutex<Option<Update>>,
+    updating: AtomicBool,
+}
+
+impl AppState {
+    fn save(&self) {
+        if let Ok(cfg) = self.cfg.lock() {
+            let _ = cfg.save(&self.path);
+        }
+    }
+    fn with_tray(&self, f: impl FnOnce(&TrayItems)) {
+        if let Ok(t) = self.tray.lock() {
+            if let Some(t) = t.as_ref() {
+                f(t);
+            }
+        }
+    }
+}
+
+fn state(app: &AppHandle) -> tauri::State<'_, AppState> {
+    app.state::<AppState>()
+}
+
+/// Save soon, once moves settle (dragging and walking send many move events).
+fn save_soon(app: &AppHandle) {
+    let ticket = state(app).save_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(800));
+        let st = state(&app);
+        if st.save_gen.load(Ordering::SeqCst) == ticket {
+            st.save();
+        }
+    });
+}
+
+fn pet(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window(PET)
+}
+
+// ---------- Settings sent to the web views ----------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Settings {
+    mascot_id: Option<String>,
+    sound: bool,
+    calm: bool,
+    hook_enabled: bool,
+    hook_port: Option<u16>,
+    hook_token: String,
+    version: String,
+    config_path: String,
+}
+
+fn settings_of(app: &AppHandle) -> Settings {
+    let st = state(app);
+    let cfg = st.cfg.lock().map(|c| c.clone()).unwrap_or_default();
+    Settings {
+        mascot_id: cfg.mascot_id,
+        sound: cfg.sound,
+        calm: cfg.calm,
+        hook_enabled: cfg.hook_enabled,
+        hook_port: *st.hook_port.lock().unwrap(),
+        hook_token: st.token.lock().map(|t| t.clone()).unwrap_or_default(),
+        version: app.package_info().version.to_string(),
+        config_path: st.path.display().to_string(),
+    }
+}
+
+fn broadcast_settings(app: &AppHandle) {
+    let s = settings_of(app);
+    let _ = app.emit_to(PET, "pet:settings", &s);
+    let _ = app.emit_to(SETTINGS, "pet:settings", &s);
+}
+
+// ---------- Commands ----------
+
+#[tauri::command]
+fn get_settings(app: AppHandle) -> Settings {
+    settings_of(&app)
+}
+
+/// Choose the mascot. `None` goes back to Gundu.
+#[tauri::command]
+fn set_mascot(app: AppHandle, id: Option<String>) -> Result<(), String> {
+    let id = id.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
+    if let Some(id) = &id {
+        if !config::is_mascot_id(id) {
+            return Err("That does not look like a mascot id.".into());
+        }
+    }
+    {
+        let st = state(&app);
+        st.cfg.lock().unwrap().mascot_id = id.clone();
+        st.save();
+    }
+    let _ = app.emit_to(PET, "pet:mascot", json!({ "mascotId": id }));
+    broadcast_settings(&app);
+    Ok(())
+}
+
+/// Open a Hatchling page in the default browser. Only get-hatchling.com links are allowed.
+#[tauri::command]
+fn open_link(app: AppHandle, url: String) -> Result<(), String> {
+    let ok = url == "https://get-hatchling.com" || url.starts_with("https://get-hatchling.com/");
+    if !ok {
+        return Err("Only get-hatchling.com links can be opened.".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Replace the local hook token. Tools that used the old token stop working.
+#[tauri::command]
+fn new_hook_token(app: AppHandle) -> String {
+    let token = config::new_token();
+    let st = state(&app);
+    *st.token.lock().unwrap() = token.clone();
+    st.cfg.lock().unwrap().hook_token = token.clone();
+    st.save();
+    broadcast_settings(&app);
+    token
+}
+
+/// Play a move on the mascot (tray, hook or the settings window).
+#[tauri::command]
+fn play_move(app: AppHandle, name: String) -> Result<(), String> {
+    if !hook::MOVES.contains(&name.as_str()) {
+        return Err("Unknown move.".into());
+    }
+    send_move(&app, &name);
+    Ok(())
+}
+
+fn send_move(app: &AppHandle, name: &str) {
+    if state(app).hidden.load(Ordering::SeqCst) {
+        return;
+    }
+    let _ = app.emit_to(PET, "pet:move", name);
+}
+
+// ---------- Window placement ----------
+
+/// Bottom right of the primary screen's work area, so the mascot sits on the taskbar or Dock edge.
+fn corner_position(win: &WebviewWindow) -> Option<PhysicalPosition<i32>> {
+    let mon = win.primary_monitor().ok().flatten().or_else(|| win.current_monitor().ok().flatten())?;
+    let wa = mon.work_area();
+    let size = win.outer_size().ok()?;
+    let margin = (16.0 * mon.scale_factor()) as i32;
+    Some(PhysicalPosition::new(
+        wa.position.x + wa.size.width as i32 - size.width as i32 - margin,
+        wa.position.y + wa.size.height as i32 - size.height as i32,
+    ))
+}
+
+/// A saved position is used only if the window's centre is still on some screen.
+fn position_on_screen(win: &WebviewWindow, (x, y): (i32, i32)) -> bool {
+    let Ok(size) = win.outer_size() else { return false };
+    let (cx, cy) = (x + size.width as i32 / 2, y + size.height as i32 / 2);
+    win.available_monitors().unwrap_or_default().iter().any(|m| {
+        let wa = m.work_area();
+        cx >= wa.position.x
+            && cy >= wa.position.y
+            && cx < wa.position.x + wa.size.width as i32
+            && cy < wa.position.y + wa.size.height as i32
+    })
+}
+
+fn place_pet(app: &AppHandle, force_corner: bool) {
+    let Some(win) = pet(app) else { return };
+    let saved = state(app).cfg.lock().unwrap().position;
+    let pos = match saved {
+        Some(p) if !force_corner && position_on_screen(&win, p) => Some(PhysicalPosition::new(p.0, p.1)),
+        _ => corner_position(&win),
+    };
+    if let Some(pos) = pos {
+        let _ = win.set_position(pos);
+    }
+}
+
+// ---------- Hide for an hour ----------
+
+fn hide_for_an_hour(app: &AppHandle) {
+    let st = state(app);
+    let ticket = st.hide_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    st.hidden.store(true, Ordering::SeqCst);
+    let _ = app.emit_to(PET, "pet:visibility", false);
+    if let Some(win) = pet(app) {
+        let _ = win.hide();
+    }
+    st.with_tray(|t| {
+        let _ = t.hide.set_text("Show now");
+    });
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(HIDE_FOR);
+        if state(&app).hide_gen.load(Ordering::SeqCst) == ticket {
+            show_pet(&app);
+        }
+    });
+}
+
+fn show_pet(app: &AppHandle) {
+    let st = state(app);
+    st.hide_gen.fetch_add(1, Ordering::SeqCst);
+    st.hidden.store(false, Ordering::SeqCst);
+    if let Some(win) = pet(app) {
+        let _ = win.show();
+    }
+    let _ = app.emit_to(PET, "pet:visibility", true);
+    st.with_tray(|t| {
+        let _ = t.hide.set_text("Hide for an hour");
+    });
+}
+
+// ---------- Settings window ----------
+
+fn open_settings(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(SETTINGS) {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let built = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
+        .title("Hatchling Desktop")
+        .inner_size(460.0, 640.0)
+        .min_inner_size(400.0, 520.0)
+        .resizable(true)
+        .maximizable(false)
+        .center()
+        .visible(false)
+        .background_color(tauri::window::Color(240, 238, 234, 255))
+        .build();
+    if let Ok(w) = built {
+        // The page shows the window once it has drawn, so it never flashes white. This is the fallback.
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1500));
+            if !w.is_visible().unwrap_or(true) {
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        });
+    }
+}
+
+// ---------- Tray ----------
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let cfg = state(app).cfg.lock().unwrap().clone();
+    let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
+
+    let moves: Vec<MenuItem<Wry>> = TRAY_MOVES
+        .iter()
+        .map(|(id, label)| MenuItem::with_id(app, format!("move:{id}"), *label, true, None::<&str>))
+        .collect::<tauri::Result<_>>()?;
+    let move_refs: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = moves.iter().map(|m| m as _).collect();
+    let pick = Submenu::with_id_and_items(app, "moves", "Pick a move", true, &move_refs)?;
+
+    let change = MenuItem::with_id(app, "change", "Change mascot…", true, None::<&str>)?;
+    let sound = CheckMenuItem::with_id(app, "sound", "Sound", true, cfg.sound, None::<&str>)?;
+    let calm = CheckMenuItem::with_id(app, "calm", "Calm mode", true, cfg.calm, None::<&str>)?;
+    let autostart = CheckMenuItem::with_id(app, "autostart", "Start at login", true, autostart_on, None::<&str>)?;
+    let hide = MenuItem::with_id(app, "hide", "Hide for an hour", true, None::<&str>)?;
+    let corner = MenuItem::with_id(app, "corner", "Move to the corner", true, None::<&str>)?;
+    let update = MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Hatchling", true, None::<&str>)?;
+
+    let menu = Menu::with_items(
+        app,
+        &[
+            &change,
+            &pick,
+            &PredefinedMenuItem::separator(app)?,
+            &sound,
+            &calm,
+            &autostart,
+            &PredefinedMenuItem::separator(app)?,
+            &hide,
+            &corner,
+            &update,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
+    )?;
+
+    let mut builder = TrayIconBuilder::with_id("hatchling")
+        .tooltip("Hatchling Desktop")
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| on_menu(app, event.id.as_ref()));
+    #[cfg(target_os = "macos")]
+    {
+        let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))?;
+        builder = builder.icon(icon).icon_as_template(true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
+        builder = builder.icon(icon);
+    }
+    builder.build(app)?;
+
+    *state(app).tray.lock().unwrap() = Some(TrayItems { sound, calm, autostart, hide, update });
+    Ok(())
+}
+
+fn on_menu(app: &AppHandle, id: &str) {
+    let st = state(app);
+    match id {
+        "change" => open_settings(app),
+        "sound" | "calm" => {
+            // Check items flip themselves when clicked; read the new value.
+            let mut on = false;
+            st.with_tray(|t| {
+                let item = if id == "sound" { &t.sound } else { &t.calm };
+                on = item.is_checked().unwrap_or(false);
+            });
+            {
+                let mut cfg = st.cfg.lock().unwrap();
+                if id == "sound" {
+                    cfg.sound = on
+                } else {
+                    cfg.calm = on
+                }
+            }
+            st.save();
+            broadcast_settings(app);
+        }
+        "autostart" => {
+            let mut want = false;
+            st.with_tray(|t| want = t.autostart.is_checked().unwrap_or(false));
+            let al = app.autolaunch();
+            let _ = if want { al.enable() } else { al.disable() };
+            let actual = al.is_enabled().unwrap_or(false);
+            st.with_tray(|t| {
+                let _ = t.autostart.set_checked(actual);
+            });
+        }
+        "hide" => {
+            if st.hidden.load(Ordering::SeqCst) {
+                show_pet(app)
+            } else {
+                hide_for_an_hour(app)
+            }
+        }
+        "corner" => {
+            show_pet(app);
+            place_pet(app, true);
+        }
+        "update" => on_update_clicked(app),
+        "quit" => {
+            st.save();
+            app.exit(0);
+        }
+        other => {
+            if let Some(m) = other.strip_prefix("move:") {
+                if st.hidden.load(Ordering::SeqCst) {
+                    show_pet(app);
+                }
+                send_move(app, m);
+            }
+        }
+    }
+}
+
+// ---------- Updates (signed with the Tauri updater key, separate from OS code signing) ----------
+
+fn set_update_text(app: &AppHandle, text: &str, enabled: bool) {
+    state(app).with_tray(|t| {
+        let _ = t.update.set_text(text);
+        let _ = t.update.set_enabled(enabled);
+    });
+}
+
+fn check_for_update(app: &AppHandle, by_user: bool) {
+    if by_user {
+        set_update_text(app, "Checking for updates…", false);
+    }
+    let result = tauri::async_runtime::block_on(async {
+        match app.updater() {
+            Ok(u) => u.check().await.map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        }
+    });
+    match result {
+        Ok(Some(update)) => {
+            let text = format!("Install version {} and restart", update.version);
+            *state(app).pending_update.lock().unwrap() = Some(update);
+            set_update_text(app, &text, true);
+        }
+        Ok(None) if by_user => flash_update_text(app, "You have the latest version"),
+        Err(_) if by_user => flash_update_text(app, "Could not check for updates"),
+        _ => {}
+    }
+}
+
+fn flash_update_text(app: &AppHandle, text: &str) {
+    set_update_text(app, text, false);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(5));
+        if state(&app).pending_update.lock().unwrap().is_none() {
+            set_update_text(&app, "Check for updates", true);
+        }
+    });
+}
+
+fn on_update_clicked(app: &AppHandle) {
+    if state(app).updating.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let pending = state(&app).pending_update.lock().unwrap().take();
+        match pending {
+            None => check_for_update(&app, true),
+            Some(update) => {
+                set_update_text(&app, "Downloading the update…", false);
+                let ok = tauri::async_runtime::block_on(update.download_and_install(|_, _| {}, || {})).is_ok();
+                if ok {
+                    state(&app).save();
+                    app.restart();
+                }
+                *state(&app).pending_update.lock().unwrap() = Some(update);
+                set_update_text(&app, "Update failed. Click to try again", true);
+            }
+        }
+        state(&app).updating.store(false, Ordering::SeqCst);
+    });
+}
+
+fn spawn_update_checks(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(90));
+        loop {
+            let st = state(&app);
+            let busy = st.updating.load(Ordering::SeqCst) || st.pending_update.lock().unwrap().is_some();
+            if !busy {
+                check_for_update(&app, false);
+            }
+            std::thread::sleep(Duration::from_secs(6 * 60 * 60));
+        }
+    });
+}
+
+// ---------- Presence: system idle time and the cursor near the mascot ----------
+
+fn spawn_presence(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut last_near = false;
+        let mut last_idle = false;
+        let mut last_cursor = (f64::NAN, f64::NAN);
+        let mut last_sent = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_millis(400));
+            if state(&app).hidden.load(Ordering::SeqCst) {
+                continue;
+            }
+            let Some(win) = pet(&app) else { continue };
+            let idle = idle::idle_seconds().map(|s| s >= SLEEP_AFTER_SECS).unwrap_or(false);
+            let (mut near, mut moved) = (false, false);
+            if let (Ok(c), Ok(p), Ok(s), Ok(f)) =
+                (app.cursor_position(), win.outer_position(), win.outer_size(), win.scale_factor())
+            {
+                let (left, top) = (p.x as f64, p.y as f64);
+                let (right, bottom) = (left + s.width as f64, top + s.height as f64);
+                let dx = (left - c.x).max(0.0).max(c.x - right);
+                let dy = (top - c.y).max(0.0).max(c.y - bottom);
+                near = (dx * dx + dy * dy).sqrt() <= NEAR_PX * f;
+                moved = !last_cursor.0.is_nan()
+                    && ((c.x - last_cursor.0).abs() + (c.y - last_cursor.1).abs()) > 2.0;
+                last_cursor = (c.x, c.y);
+            }
+            let send = near != last_near
+                || idle != last_idle
+                || (near && moved && last_sent.elapsed() > Duration::from_millis(1200));
+            if send {
+                let _ = app.emit_to(PET, "pet:presence", json!({ "idle": idle, "near": near, "moved": moved }));
+                last_sent = Instant::now();
+                last_near = near;
+                last_idle = idle;
+            }
+        }
+    });
+}
+
+// ---------- Local hook ----------
+
+fn start_hook(app: &AppHandle) {
+    let st = state(app);
+    let (enabled, preferred) = {
+        let cfg = st.cfg.lock().unwrap();
+        (cfg.hook_enabled, cfg.hook_port)
+    };
+    if !enabled {
+        return;
+    }
+    let Some((server, port)) = hook::bind(preferred) else { return };
+    *st.hook_port.lock().unwrap() = Some(port);
+    if port != preferred {
+        st.cfg.lock().unwrap().hook_port = port;
+        st.save();
+    }
+    let token = st.token.clone();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let version = app.package_info().version.to_string();
+        let app2 = app.clone();
+        hook::serve(
+            server,
+            port,
+            token,
+            move || {
+                let hidden = state(&app2).hidden.load(Ordering::SeqCst);
+                json!({ "ok": true, "app": "Hatchling Desktop", "version": version, "hidden": hidden, "moves": hook::MOVES })
+                    .to_string()
+            },
+            move |m| send_move(&app, &m),
+        );
+    });
+}
+
+// ---------- App ----------
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        // Must be first: a second launch shows the running mascot instead of starting another.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_pet(app)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![get_settings, set_mascot, open_link, new_hook_token, play_move])
+        .setup(|app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            let path = app.path().app_config_dir()?.join("config.json");
+            let cfg = Config::load(&path);
+            let _ = cfg.save(&path);
+            let token = Arc::new(Mutex::new(cfg.hook_token.clone()));
+            app.manage(AppState {
+                cfg: Mutex::new(cfg),
+                path,
+                token,
+                hook_port: Mutex::new(None),
+                hidden: AtomicBool::new(false),
+                hide_gen: AtomicU64::new(0),
+                save_gen: AtomicU64::new(0),
+                tray: Mutex::new(None),
+                pending_update: Mutex::new(None),
+                updating: AtomicBool::new(false),
+            });
+
+            let handle = app.handle().clone();
+            place_pet(&handle, false);
+            if let Some(win) = pet(&handle) {
+                let _ = win.show();
+            }
+            build_tray(&handle)?;
+            start_hook(&handle);
+            spawn_presence(&handle);
+            spawn_update_checks(&handle);
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() != PET {
+                return;
+            }
+            let app = window.app_handle();
+            match event {
+                WindowEvent::Moved(p) => {
+                    if let Some(st) = app.try_state::<AppState>() {
+                        if let Ok(mut cfg) = st.cfg.lock() {
+                            cfg.position = Some((p.x, p.y));
+                        }
+                        save_soon(app);
+                    }
+                }
+                // Alt+F4 or Cmd+W on the mascot hides it for an hour, so the tray never sits there with no mascot.
+                WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    hide_for_an_hour(app);
+                }
+                _ => {}
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running Hatchling Desktop");
+}

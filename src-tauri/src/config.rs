@@ -1,0 +1,125 @@
+//! Settings saved between runs, in `<app config dir>/config.json`.
+//!
+//! Windows: `%APPDATA%\com.get-hatchling.desktop\config.json`
+//! macOS:   `~/Library/Application Support/com.get-hatchling.desktop/config.json`
+//!
+//! The local hook token lives here too, so tools on the same machine can read it.
+
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Preferred port for the local hook. If it is taken, a free port is picked and saved.
+pub const DEFAULT_HOOK_PORT: u16 = 47815;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Config {
+    /// Saved mascot id from get-hatchling.com. `None` shows Gundu, the house mascot.
+    pub mascot_id: Option<String>,
+    pub sound: bool,
+    /// Calm mode: fewer moves and no walks.
+    pub calm: bool,
+    /// Last window position in physical pixels.
+    pub position: Option<(i32, i32)>,
+    pub hook_enabled: bool,
+    pub hook_port: u16,
+    pub hook_token: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            mascot_id: None,
+            sound: true,
+            calm: false,
+            position: None,
+            hook_enabled: true,
+            hook_port: DEFAULT_HOOK_PORT,
+            hook_token: String::new(),
+        }
+    }
+}
+
+impl Config {
+    pub fn load(path: &Path) -> Self {
+        let mut cfg: Config = fs::read_to_string(path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        if cfg.hook_token.len() < 32 {
+            cfg.hook_token = new_token();
+        }
+        if let Some(id) = &cfg.mascot_id {
+            if !is_mascot_id(id) {
+                cfg.mascot_id = None;
+            }
+        }
+        cfg
+    }
+
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let tmp: PathBuf = path.with_extension("json.tmp");
+        fs::write(&tmp, serde_json::to_string_pretty(self).unwrap_or_default())?;
+        fs::rename(&tmp, path)
+    }
+}
+
+/// 32 random bytes as 64 hex characters.
+pub fn new_token() -> String {
+    let mut bytes = [0u8; 32];
+    if getrandom::fill(&mut bytes).is_err() {
+        // Extremely unlikely. Fall back to the clock so the app still starts; the hook stays usable.
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        for (i, b) in bytes.iter_mut().enumerate() {
+            *b = (t >> ((i % 16) * 8)) as u8 ^ (i as u8).wrapping_mul(97);
+        }
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A saved mascot id is a UUID (36 characters of hex and dashes), the same check the embed makes.
+pub fn is_mascot_id(s: &str) -> bool {
+    s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn token_is_64_hex() {
+        let t = new_token();
+        assert_eq!(t.len(), 64);
+        assert!(t.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(t, new_token());
+    }
+
+    #[test]
+    fn mascot_id_check() {
+        assert!(is_mascot_id("0f8fad5b-d9cb-469f-a165-70867728950e"));
+        assert!(!is_mascot_id("gundu"));
+        assert!(!is_mascot_id("0f8fad5b-d9cb-469f-a165-70867728950e/../x"));
+    }
+
+    #[test]
+    fn bad_file_gives_defaults_with_token() {
+        let dir = std::env::temp_dir().join(format!("hatchling-desktop-test-{}", new_token()));
+        let path = dir.join("config.json");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&path, "not json").unwrap();
+        let cfg = Config::load(&path);
+        assert!(cfg.sound);
+        assert_eq!(cfg.hook_token.len(), 64);
+        cfg.save(&path).unwrap();
+        let again = Config::load(&path);
+        assert_eq!(again.hook_token, cfg.hook_token);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

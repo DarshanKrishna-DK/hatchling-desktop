@@ -1,0 +1,95 @@
+# Builds Hatchling Desktop for macOS (universal: Apple silicon + Intel, ad-hoc signed) and
+# Windows (NSIS + MSI, unsigned) when a version tag is pushed, and attaches everything to a
+# DRAFT GitHub Release. Review the draft, then publish it: the in-app updater reads
+# releases/latest/download/latest.json, which only resolves once the release is published.
+#
+# Required repository secrets (Settings > Secrets and variables > Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           contents of .secrets/updater.key (minisign, for the updater)
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  contents of .secrets/updater.key.password
+# No Apple or Windows signing secrets are used. macOS ad-hoc signing comes from
+# bundle.macOS.signingIdentity = "-" in src-tauri/tauri.conf.json.
+#
+# Release:  bump "version" in src-tauri/tauri.conf.json, package.json and Cargo.toml, commit,
+#           then: git tag v0.1.0 && git push origin v0.1.0
+
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: "--target universal-apple-darwin"
+            rust-targets: "aarch64-apple-darwin,x86_64-apple-darwin"
+          - platform: windows-latest
+            args: ""
+            rust-targets: ""
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Unit tests (config and local hook)
+        if: matrix.platform == 'windows-latest'
+        working-directory: src-tauri
+        run: cargo test
+
+      - name: Build and attach to a draft release
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
+          releaseName: "Hatchling Desktop v__VERSION__"
+          releaseBody: |
+            Your Hatchling mascot, living at the edge of your screen.
+
+            These builds are not signed with a paid Apple or Microsoft certificate, so your computer will warn you the first time.
+
+            macOS: open the .dmg, drag Hatchling Desktop to Applications and open it once. Then go to System Settings > Privacy & Security and click Open Anyway.
+            Windows: run the -setup.exe. If you see "Windows protected your PC", click More info, then Run anyway.
+
+            Full steps: https://github.com/${{ github.repository }}#install
+          releaseDraft: true
+          prerelease: false
+          updaterJsonPreferNsis: true
+          args: ${{ matrix.args }}
+
+      - name: Check the macOS app is ad-hoc signed
+        if: matrix.platform == 'macos-latest'
+        run: |
+          APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/Hatchling Desktop.app"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv "$APP" 2>&1 | tee /dev/stderr | grep -q "Signature=adhoc"
+          lipo -archs "$APP/Contents/MacOS/hatchling-desktop"

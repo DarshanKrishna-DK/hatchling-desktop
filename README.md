@@ -1,0 +1,159 @@
+<p align="center">
+  <img src="src-tauri/icons/128x128@2x.png" width="128" height="128" alt="Gundu, the Hatchling mascot" />
+</p>
+
+<h1 align="center">Hatchling Desktop</h1>
+
+<p align="center">Your Hatchling mascot, living at the edge of your screen.<br />For Windows 10 and 11, and macOS 11 or later (Apple silicon and Intel).</p>
+
+---
+
+Hatchling Desktop puts a small 3D mascot in the bottom right corner of your screen. It idles quietly, looks around now and then, winks, takes a short walk along the edge, naps when you step away for 10 minutes and wakes up when your mouse comes near. Click it and it celebrates. Drag it anywhere and it remembers where you left it.
+
+It starts with **Gundu**, the Hatchling house mascot, and works offline. If you made your own mascot on [get-hatchling.com](https://get-hatchling.com), paste its id and it moves in.
+
+## Install
+
+Download the latest version from the **Releases** page of this repository.
+
+> **About the warnings.** Hatchling Desktop is not signed with a paid Apple or Microsoft certificate. Both systems warn about apps like that the first time you open them. The warning means "we do not know who made this", not "this is harmful". The steps below get you past it once. Updates after that install without the warning.
+
+### macOS
+
+1. Download the file that ends in **`_universal.dmg`**.
+2. Open it and drag **Hatchling Desktop** into **Applications**.
+3. Open **Hatchling Desktop** from Applications. macOS says it cannot check the app for malware and does not open it. Click **Done**. (Do not click Move to Trash.)
+4. Open **System Settings > Privacy & Security** and scroll down to **Security**. Next to the line about Hatchling Desktop, click **Open Anyway**.
+5. Enter your Mac login password, click **OK**, and click **Open Anyway** again if asked.
+
+Your mascot appears in the bottom right corner, and a small Hatchling icon appears in the menu bar. You only do this once.
+
+On macOS 15 Sequoia and later, right-click > Open no longer skips this step. The Open Anyway button stays available for about an hour after the blocked launch.
+
+If you are comfortable with Terminal, you can replace steps 3 to 5 with:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Hatchling Desktop.app"
+```
+
+Why the warning appears on a Mac: Apple trusts apps without asking only when the maker pays for an Apple Developer account and sends each version to Apple for checking (notarization). Hatchling Desktop uses the free signature Apple allows (an "ad-hoc" signature), which Apple silicon Macs need to run any app at all, but it does not tell Apple who made it.
+
+### Windows
+
+1. Download the file that ends in **`_x64-setup.exe`**. (An `.msi` is there too if you prefer it.)
+2. Open it. If you see a blue box saying **"Windows protected your PC"**, click **More info**.
+3. Check that it says Hatchling Desktop, then click **Run anyway**.
+4. The installer finishes on its own. It installs just for you, so it does not ask for an administrator password.
+
+Your mascot appears in the bottom right corner, and the Hatchling icon sits in the notification area of the taskbar (click the small arrow if you do not see it).
+
+Why the warning appears on Windows: Microsoft Defender SmartScreen warns about programs that are not signed with a paid certificate and that few people have downloaded yet. The warning fades as more people install each version, but it can return for a while after a new version comes out. If your PC has Smart App Control turned on, or your workplace manages it, Windows may block the installer completely.
+
+More detail, with sources, is in [docs/distribution.md](docs/distribution.md).
+
+## Using it
+
+| You do this | The mascot does this |
+| --- | --- |
+| Click it | Celebrates |
+| Drag it | Moves, and stays where you drop it |
+| Leave the computer for 10 minutes | Falls asleep |
+| Move the mouse near it while it sleeps | Wakes up and says hello |
+| Nothing at all | Idles, looks around, winks, and sometimes takes a short walk |
+
+Everything else is in the tray menu (Windows) or menu bar menu (macOS):
+
+- **Change mascot…** opens a small window where you paste a mascot id or link from get-hatchling.com.
+- **Pick a move** plays any move right away: wave, say hello, bounce, celebrate, cheer, think, look around, wink, take a walk, nap or rest.
+- **Sound** turns the little sounds on or off.
+- **Calm mode** keeps it to the occasional look or wink, with no walks.
+- **Start at login** opens Hatchling Desktop when you sign in.
+- **Hide for an hour** tucks it away; it comes back by itself, or choose **Show now**.
+- **Move to the corner** brings it back to the bottom right.
+- **Check for updates** and **Quit Hatchling**.
+
+If your computer is set to reduce motion (Windows: Settings > Accessibility > Visual effects > Animation effects; macOS: System Settings > Accessibility > Display > Reduce motion), the mascot holds still poses and never walks.
+
+### Using your own mascot
+
+1. Make and save a mascot on [get-hatchling.com](https://get-hatchling.com).
+2. Copy its id (or the embed snippet, or any link that contains the id).
+3. In Hatchling Desktop, open **Change mascot…**, paste it, wait for the preview, then click **Use this mascot**.
+
+Your mascot loads from the same public address the web embed uses, so it follows the same plan rules: mascots on the Free plan show the Hatchling mark and the "Made with Hatchling" badge, exactly as they do on a website. If you are offline, the app shows the last copy it saw (with the mark) and tries again later.
+
+## Local hook (for Claude Code, scripts and other tools)
+
+Hatchling Desktop listens on your own computer only (`127.0.0.1`), so other programs can make the mascot move. Every request needs a secret token.
+
+The port and token are saved in the app's `config.json`:
+
+- Windows: `%APPDATA%\com.get-hatchling.desktop\config.json`
+- macOS: `~/Library/Application Support/com.get-hatchling.desktop/config.json`
+
+They are also shown, with a copy button, in **Change mascot…** under **Local hook**. The port is `47815` unless something else was already using it.
+
+```sh
+curl -X POST http://127.0.0.1:47815/move/celebrate -H "x-token: YOUR_TOKEN"
+curl http://127.0.0.1:47815/status -H "x-token: YOUR_TOKEN"
+```
+
+| Request | Answer |
+| --- | --- |
+| `POST /move/<name>` | `200 {"ok":true,"move":"celebrate"}` |
+| `GET /status` | `200 {"ok":true,"app":"Hatchling Desktop","version":"0.1.0","hidden":false,"moves":[...]}` |
+| Missing or wrong `x-token` | `401` |
+| Unknown move | `404`, with the list of moves |
+| More than one move in 150 ms | `429` |
+| Request sent from a web page (has an `Origin` header) or to a host name other than `127.0.0.1` or `localhost` | `403` |
+
+Moves: `idle`, `welcome`, `wave`, `bounce`, `celebrate`, `think`, `loading`, `success`, `error`, `sleep`, `look`, `wink`, `walk`.
+
+Making a new token in the app stops the old one from working at once.
+
+### Example: Claude Code hooks
+
+The `hooks/` folder has two small scripts that read the port and token for you: `hatchling-move.sh` (macOS) and `hatchling-move.ps1` (Windows). They exit quietly when the app is not running.
+
+Add this to `~/.claude/settings.json` to have your mascot think while Claude works and celebrate when it finishes (macOS paths shown; use `powershell -NoProfile -File C:\\path\\to\\hatchling-move.ps1 celebrate` on Windows):
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "/path/to/hooks/hatchling-move.sh think" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "/path/to/hooks/hatchling-move.sh celebrate" }] }],
+    "Notification": [{ "hooks": [{ "type": "command", "command": "/path/to/hooks/hatchling-move.sh wave" }] }]
+  }
+}
+```
+
+## How it works
+
+- **Tauri 2** (Rust with the system web view: WebView2 on Windows, WKWebView on macOS). The installer is a few MB, not a bundled browser.
+- **Rendering** uses the published [`get-hatchling`](https://www.npmjs.com/package/get-hatchling) package: its `<hatchling-mascot>` web component and 3D engine are bundled into the app, so nothing loads from a CDN. The only network call is to `https://get-hatchling.com/api/public/mascots/<id>` when you choose your own mascot.
+- **Low CPU when idle.** The 3D view runs at full frame rate only while something moves (a move, a walk, the pointer over the mascot). The rest of the time it steps at a low frame rate, slower still while asleep, and it stops completely when hidden or when motion is reduced.
+- **The window** is transparent, frameless and always on top. On macOS, transparency uses `macOSPrivateApi`, which is allowed for apps outside the Mac App Store.
+- **Updates** use the Tauri updater. Every update is checked against our own signing key (minisign) before it installs. This is separate from Apple and Microsoft signing and works without them.
+
+## Building it yourself
+
+You need Node.js 20 or later and Rust (stable). On Windows, WebView2 is already part of Windows 10 and 11.
+
+```sh
+npm install
+npm run tauri dev      # run with live reload
+npm run tauri build    # installers in src-tauri/target/release/bundle/
+npm test               # Rust unit tests (config and local hook)
+```
+
+A local build without the updater key prints a warning about `TAURI_SIGNING_PRIVATE_KEY` and skips the update signature. That is fine for testing. To sign locally, set `TAURI_SIGNING_PRIVATE_KEY` to the contents of `.secrets/updater.key` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to the contents of `.secrets/updater.key.password`.
+
+`node scripts/make-icons.mjs` renders Gundu with the real 3D engine in headless Chrome and regenerates every icon.
+
+## Releasing
+
+See [Publishing a release](docs/publishing.md).
+
+## License
+
+Not chosen yet. Hatchling, Gundu and the Hatchling mark belong to Hatchling. The bundled `get-hatchling` package is MIT licensed.
