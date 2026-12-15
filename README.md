@@ -123,7 +123,7 @@ curl http://127.0.0.1:47815/status -H "x-token: YOUR_TOKEN"
 | More than one move in 150 ms | `429` |
 | Request sent from a web page (has an `Origin` header) or to a host name other than `127.0.0.1` or `localhost` | `403` |
 
-Moves: `idle`, `welcome`, `wave`, `bounce`, `celebrate`, `think`, `loading`, `success`, `error`, `sleep`, `look`, `wink`, `walk`, and the expressions `watch`, `laugh`, `cry`, `shocked`, `scared`, `nervous`, `awe`, `love`, `shy`, `cheer`, `clap`, `dance`, `angry`, `protest`, `yawn`, `bored`. Mascots drawn by an older engine show the closest older move for an expression it does not have yet.
+Moves: `idle`, `welcome`, `wave`, `bounce`, `celebrate`, `think`, `loading`, `success`, `error`, `sleep`, `look`, `wink`, `walk`, and the expressions `watch`, `laugh`, `cry`, `shocked`, `scared`, `nervous`, `awe`, `love`, `shy`, `cheer`, `clap`, `dance`, `angry`, `protest`, `yawn`, `bored`.
 
 Making a new token in the app stops the old one from working at once.
 

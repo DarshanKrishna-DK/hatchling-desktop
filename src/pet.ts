@@ -21,7 +21,7 @@ import "./styles/pet.css";
 import { listen } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { GUNDU_JSON } from "./gundu";
-import { FALLBACK, getSettings, LOOPS, prefersReducedMotion, routeLinksToBrowser, type MascotEl, type Settings } from "./shared";
+import { getSettings, LOOPS, prefersReducedMotion, routeLinksToBrowser, type MascotEl, type Settings } from "./shared";
 import { createSfx, type SfxName } from "./sfx/sfx";
 
 const el = document.getElementById("mascot") as MascotEl;
@@ -143,30 +143,6 @@ function settle() {
   breathe(asleep ? LOW_HOLD_ASLEEP : LOW_HOLD_AWAKE);
 }
 
-// ---------- States, with fallbacks for older renderers ----------
-
-/** Which of the newer states the loaded renderer knows, checked once each by trying it. */
-const known = new Map<string, boolean>();
-
-/** Play a state, or the closest older one if the renderer does not have it. Returns what played. */
-function playState(name: string): string {
-  const alt = FALLBACK[name];
-  if (alt && known.get(name) === false) {
-    el.play(alt);
-    return alt;
-  }
-  if (alt && !known.has(name)) {
-    // An older renderer refuses unknown states (with a console warning) and keeps its state.
-    if (el.getAttribute("state") === name) el.setAttribute("state", "idle");
-    el.play(name);
-    const ok = el.getAttribute("state") === name;
-    known.set(name, ok);
-    return ok ? name : playState(name);
-  }
-  el.play(name);
-  return name;
-}
-
 // ---------- Moves ----------
 
 /** One-shots: about how long they take (ms). The renderer also fires hatchling:done when they end. */
@@ -187,7 +163,7 @@ let returnTimer = 0;
 
 function setState(name: string) {
   window.clearTimeout(returnTimer);
-  playState(name);
+  el.play(name);
 }
 
 function sound(name: SfxName, volume: number) {
@@ -443,9 +419,9 @@ function react(r: Reaction) {
   window.clearTimeout(reactTimer);
   window.clearTimeout(returnTimer);
   reacting = r.name;
-  const played = playState(r.name);
   if (r.name === "dance" && r.bpm) el.tempo = Math.round(Math.min(180, Math.max(60, r.bpm)));
-  const span = LOOPS.has(r.name) ? Math.max(1500, r.holdMs) : (ONE_SHOT[played] ?? ONE_SHOT[r.name] ?? 2000);
+  el.play(r.name);
+  const span = LOOPS.has(r.name) ? Math.max(1500, r.holdMs) : (ONE_SHOT[r.name] ?? 2000);
   bump(span + 300);
   reactTimer = window.setTimeout(watchLoop, span);
 }
@@ -483,9 +459,10 @@ async function onResume() {
   asleep = false;
   window.clearTimeout(reactTimer);
   window.clearTimeout(returnTimer);
-  const played = playState(mayWalk() ? "cheer" : "love");
+  const glad = mayWalk() ? "cheer" : "love";
+  el.play(glad);
   bump(2400);
-  await wait(ONE_SHOT[played] ?? 1800);
+  await wait(ONE_SHOT[glad] ?? 1800);
   if (gen !== watchGen) return;
   await backToSeat(gen);
   if (gen !== watchGen) return;
