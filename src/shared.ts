@@ -6,6 +6,8 @@ export interface Settings {
   mascotId: string | null;
   sound: boolean;
   calm: boolean;
+  /** Watch with me (off by default). */
+  watch: boolean;
   hookEnabled: boolean;
   hookPort: number | null;
   hookToken: string;
@@ -15,6 +17,42 @@ export interface Settings {
 
 export const getSettings = () => invoke<Settings>("get_settings");
 
+/** Watch with me status, from the Rust side (src-tauri/src/watch/mod.rs). */
+export interface WatchStatus {
+  enabled: boolean;
+  state: "off" | "hidden" | "waiting" | "watching" | "paused" | "asleep";
+  title: string;
+  app: string;
+  audio: "ok" | "idle" | "denied" | "unavailable";
+  inferMs: number;
+}
+
+/**
+ * The newer expression states (get-hatchling 0.5) and the closest older state to play when the
+ * loaded renderer does not know them yet.
+ */
+export const FALLBACK: Record<string, string> = {
+  watch: "look",
+  laugh: "celebrate",
+  cry: "error",
+  shocked: "bounce",
+  scared: "error",
+  nervous: "think",
+  awe: "wink",
+  love: "wink",
+  shy: "wink",
+  cheer: "success",
+  clap: "celebrate",
+  dance: "bounce",
+  angry: "error",
+  protest: "bounce",
+  yawn: "sleep",
+  bored: "think",
+};
+
+/** States that loop until something else plays. The rest are one-shots that end on their own. */
+export const LOOPS = new Set(["idle", "watch", "cry", "scared", "nervous", "dance", "angry", "protest", "bored", "sleep", "look", "think", "loading", "walk"]);
+
 /** The embed's live 3D stage. Not in the public types, but stable on the element. */
 export interface StageLike {
   start(): void;
@@ -22,6 +60,8 @@ export interface StageLike {
   renderFrame(): void;
   /** Camera distance multiplier (1 = framed shot). Optional in older engines. */
   setZoom?(factor: number): void;
+  /** Dance tempo in beats per minute, where the engine supports it. */
+  setTempo?(bpm: number): void;
   mascot: {
     update(dt: number): void;
     readonly state: string;

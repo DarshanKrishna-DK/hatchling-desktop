@@ -1,4 +1,4 @@
-/** The settings window: choose the mascot, try moves and see the local hook details. */
+/** The settings window: choose the mascot, Watch with me, try moves and see the local hook details. */
 import "get-hatchling/element";
 import "@fontsource-variable/inter";
 import "@fontsource/instrument-serif";
@@ -8,7 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { findMascotId, GUNDU_JSON } from "./gundu";
-import { getSettings, routeLinksToBrowser, type MascotEl, type Settings } from "./shared";
+import { getSettings, routeLinksToBrowser, type MascotEl, type Settings, type WatchStatus } from "./shared";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -120,10 +120,91 @@ gunduBtn.addEventListener("click", async () => {
 
 // ---------- Moves ----------
 
-$("moves").addEventListener("click", (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-move]");
-  if (b) void invoke("play_move", { name: b.dataset.move });
+for (const id of ["moves", "reactions"]) {
+  $(id).addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-move]");
+    if (b) void invoke("play_move", { name: b.dataset.move });
+  });
+}
+
+// ---------- Watch with me ----------
+
+const watchToggle = $<HTMLButtonElement>("watch-toggle");
+const isMac = /Mac/i.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent);
+let watchStatus: WatchStatus | null = null;
+
+function renderWatch() {
+  const on = settings?.watch ?? false;
+  watchToggle.setAttribute("aria-checked", String(on));
+  $("watch-card").dataset.state = on ? "on" : "off";
+  $("watch-hint").textContent = on
+    ? "On. It waits for something to play."
+    : "Your mascot sits at the bottom of the screen and watches with you.";
+
+  const st = watchStatus;
+  const pill = $("watch-state");
+  const text = $("watch-state-text");
+  let label = "Off";
+  let tone = "off";
+  if (on && st) {
+    const where = st.app ? ` in ${st.app}` : "";
+    switch (st.state) {
+      case "watching":
+        label = st.title ? `Watching: ${st.title}${where}` : `Watching${where}`;
+        tone = "live";
+        break;
+      case "paused":
+        label = `Paused${where}`;
+        tone = "alert";
+        break;
+      case "asleep":
+        label = "Paused a long time, napping";
+        tone = "wait";
+        break;
+      case "hidden":
+        label = "Hidden for now";
+        tone = "wait";
+        break;
+      case "waiting":
+        label = "Waiting for a video";
+        tone = "wait";
+        break;
+      default:
+        label = "Starting";
+        tone = "wait";
+    }
+  }
+  text.textContent = label;
+  pill.dataset.tone = tone;
+  pill.title = label;
+
+  const note = $("watch-note");
+  const perm = $("watch-perm");
+  let message = "";
+  if (on && st?.audio === "denied") {
+    message = isMac
+      ? "To hear what plays, macOS needs the Screen Recording permission for Hatchling Desktop. Until then it still watches and protests, but it cannot react to the scene."
+      : "It cannot hear the sound on this computer, so it watches without reacting to the scene.";
+  } else if (on && st?.audio === "unavailable") {
+    message = "It cannot hear the sound on this computer right now, so it watches without reacting to the scene.";
+  }
+  note.hidden = !message;
+  note.textContent = message;
+  perm.hidden = !(on && isMac && st?.audio === "denied");
+}
+
+watchToggle.addEventListener("click", async () => {
+  const next = !(settings?.watch ?? false);
+  watchToggle.setAttribute("aria-busy", "true");
+  try {
+    const granted = await invoke<boolean>("set_watch", { enabled: next });
+    if (next && !granted && watchStatus) watchStatus = { ...watchStatus, audio: "denied" };
+  } finally {
+    watchToggle.removeAttribute("aria-busy");
+  }
 });
+
+$("open-privacy").addEventListener("click", () => void invoke("open_privacy_settings").catch(() => {}));
 
 // ---------- Local hook ----------
 
@@ -190,6 +271,7 @@ function apply(s: Settings) {
   $("version").textContent = `Version ${s.version}`;
   if (mascotChanged && !previewId) showInPreview(s.mascotId);
   renderHook();
+  renderWatch();
 }
 
 preview.addEventListener("hatchling:ready", () => {
@@ -200,6 +282,12 @@ async function main() {
   apply(await getSettings());
   setStatus(DEFAULT_STATUS);
   await listen<Settings>("pet:settings", (e) => apply(e.payload));
+  watchStatus = await invoke<WatchStatus>("get_watch_status");
+  renderWatch();
+  await listen<WatchStatus>("watch:status", (e) => {
+    watchStatus = e.payload;
+    renderWatch();
+  });
   // Show the window once it has drawn, so it never flashes an empty frame.
   requestAnimationFrame(() => {
     const w = getCurrentWindow();

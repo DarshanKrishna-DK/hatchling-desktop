@@ -47,6 +47,52 @@
         <p class="note">Mascots on the Free plan show the Hatchling mark and badge, just as they do on the web. <button type="button" class="link" data-href="https://get-hatchling.com/pricing">See plans</button></p>
       </section>
 
+      <section class="card watch" id="watch-card" aria-labelledby="watch-title" data-state="off">
+        <div class="card-head">
+          <h2 id="watch-title">Watch with me</h2>
+          <p class="pill state" id="watch-state" data-tone="off"><span class="dot" aria-hidden="true"></span><span id="watch-state-text">Off</span></p>
+        </div>
+
+        <div class="switch-row">
+          <div class="switch-copy">
+            <span class="switch-label" id="watch-label">Watch films and series together</span>
+            <span class="switch-hint" id="watch-hint">Your mascot sits at the bottom of the screen and watches with you.</span>
+          </div>
+          <button type="button" class="switch" id="watch-toggle" role="switch" aria-checked="false" aria-labelledby="watch-label" aria-describedby="watch-hint">
+            <span class="knob" aria-hidden="true"></span>
+          </button>
+        </div>
+
+        <p class="body">When a film, series or anime plays, your mascot listens to the sound your computer plays so it can laugh, cry, dance, gasp and cheer along. Pause, and it protests until you press play.</p>
+        <p class="privacy"><span class="privacy-mark" aria-hidden="true"></span>Listening happens on this computer, and only while something plays. Nothing is recorded, saved or sent anywhere.</p>
+        <p class="watch-note" id="watch-note" hidden></p>
+        <div class="actions" id="watch-perm" hidden>
+          <button type="button" class="btn small" id="open-privacy">Open Screen Recording settings</button>
+        </div>
+
+        <div class="field reactions-field">
+          <span class="label" id="reactions-label">Try a reaction</span>
+          <div class="chips four" id="reactions" role="group" aria-labelledby="reactions-label">
+            <button type="button" class="chip" data-move="watch">Watch</button>
+            <button type="button" class="chip" data-move="laugh">Laugh</button>
+            <button type="button" class="chip" data-move="cry">Cry</button>
+            <button type="button" class="chip" data-move="shocked">Gasp</button>
+            <button type="button" class="chip" data-move="scared">Scared</button>
+            <button type="button" class="chip" data-move="nervous">Nervous</button>
+            <button type="button" class="chip" data-move="awe">Awe</button>
+            <button type="button" class="chip" data-move="love">Love</button>
+            <button type="button" class="chip" data-move="shy">Shy</button>
+            <button type="button" class="chip" data-move="cheer">Cheer</button>
+            <button type="button" class="chip" data-move="clap">Clap</button>
+            <button type="button" class="chip" data-move="dance">Dance</button>
+            <button type="button" class="chip" data-move="angry">Angry</button>
+            <button type="button" class="chip" data-move="protest">Protest</button>
+            <button type="button" class="chip" data-move="yawn">Yawn</button>
+            <button type="button" class="chip" data-move="bored">Bored</button>
+          </div>
+        </div>
+      </section>
+
       <section class="card" aria-labelledby="moves-title">
         <div class="card-head">
           <h2 id="moves-title">Try a move</h2>

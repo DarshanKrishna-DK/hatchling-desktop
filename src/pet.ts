@@ -6,16 +6,22 @@
  * on click. Calm mode keeps it to looks and winks. Reduced motion (the OS setting) turns off
  * walking and holds still poses.
  *
+ * Watch with me (off by default): while a video plays the mascot sits at the bottom edge,
+ * turns towards the screen and watches, reacting to what it hears (the Rust side decides,
+ * see src-tauri/src/watch). A pause makes it angry: it walks to the middle and protests until
+ * playback resumes, then cheers and goes back. After a long pause it gives up and naps.
+ *
  * CPU: the 3D stage runs at full frame rate only while something is moving (a move, a walk,
  * the pointer over the mascot). Otherwise it is stepped by hand at a low frame rate, and it
- * stops completely when hidden or when motion is reduced.
+ * stops completely when hidden or when motion is reduced. A held frame is the last frame the
+ * stage drew with renderFrame(), so it keeps whatever post-processing the stage draws with.
  */
 import "get-hatchling/element";
 import "./styles/pet.css";
 import { listen } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { GUNDU_JSON } from "./gundu";
-import { getSettings, prefersReducedMotion, routeLinksToBrowser, type MascotEl, type Settings } from "./shared";
+import { FALLBACK, getSettings, LOOPS, prefersReducedMotion, routeLinksToBrowser, type MascotEl, type Settings } from "./shared";
 import { createSfx, type SfxName } from "./sfx/sfx";
 
 const el = document.getElementById("mascot") as MascotEl;
@@ -32,9 +38,14 @@ let asleep = false;
 let walking: { cancel: () => void } | null = null;
 let currentId: string | null = null;
 
+/** Watch with me: off, watching a video, protesting a pause, or napping after giving up. */
+type WatchPhase = "off" | "watching" | "protest" | "asleep";
+let watchPhase: WatchPhase = "off";
+
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
 const easeInOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
 // ---------- Frame governor ----------
 
@@ -46,12 +57,20 @@ let settleTimer = 0;
 
 const LOW_FPS_AWAKE = 12;
 const LOW_FPS_ASLEEP = 5;
+/** Protest stomps read better a little smoother than idle breathing. */
+const LOW_FPS_PROTEST = 24;
 /** After a move, breathe at the low frame rate for this long, then hold still (0 fps). */
 const LOW_HOLD_AWAKE = 6000;
 const LOW_HOLD_ASLEEP = 4000;
 let stillTimer = 0;
 
 const stage = () => el.stage ?? null;
+
+function lowFps() {
+  if (asleep) return LOW_FPS_ASLEEP;
+  if (watchPhase === "protest") return LOW_FPS_PROTEST;
+  return LOW_FPS_AWAKE;
+}
 
 function setMode(next: Mode) {
   const s = stage();
@@ -79,7 +98,7 @@ function setMode(next: Mode) {
       st.stop(); // the element restarts the loop on some visibility changes; keep it stepped by hand
       st.mascot?.update(dt);
       st.renderFrame();
-      lowTimer = window.setTimeout(tick, 1000 / (asleep ? LOW_FPS_ASLEEP : LOW_FPS_AWAKE));
+      lowTimer = window.setTimeout(tick, 1000 / lowFps());
     };
     tick();
   }
@@ -100,6 +119,8 @@ function breathe(ms: number) {
   if (reduced) return setMode("still");
   if (mode !== "low") setMode("low");
   window.clearTimeout(stillTimer);
+  // While watching or protesting the loop keeps going (eyes on the screen, stomping): no hold.
+  if (watchPhase === "watching" || watchPhase === "protest") return;
   stillTimer = window.setTimeout(() => {
     if (mode === "low") setMode("still");
   }, ms);
@@ -117,13 +138,42 @@ function settle() {
   breathe(asleep ? LOW_HOLD_ASLEEP : LOW_HOLD_AWAKE);
 }
 
+// ---------- States, with fallbacks for older renderers ----------
+
+/** Which of the newer states the loaded renderer knows, checked once each by trying it. */
+const known = new Map<string, boolean>();
+
+/** Play a state, or the closest older one if the renderer does not have it. Returns what played. */
+function playState(name: string): string {
+  const alt = FALLBACK[name];
+  if (alt && known.get(name) === false) {
+    el.play(alt);
+    return alt;
+  }
+  if (alt && !known.has(name)) {
+    // An older renderer refuses unknown states (with a console warning) and keeps its state.
+    if (el.getAttribute("state") === name) el.setAttribute("state", "idle");
+    el.play(name);
+    const ok = el.getAttribute("state") === name;
+    known.set(name, ok);
+    return ok ? name : playState(name);
+  }
+  el.play(name);
+  return name;
+}
+
 // ---------- Moves ----------
 
+/** One-shots: about how long they take (ms). The renderer also fires hatchling:done when they end. */
 const ONE_SHOT: Record<string, number> = {
   welcome: 2400, wave: 1600, bounce: 1400, celebrate: 3000, success: 2400, error: 1600, wink: 1200,
+  laugh: 2200, shocked: 1500, awe: 2400, love: 2400, shy: 2000, cheer: 2200, clap: 2200, yawn: 2600,
 };
 /** Looping states we end ourselves, after this long. */
-const TIMED: Record<string, number> = { look: 3800, think: 4200, loading: 4200 };
+const TIMED: Record<string, number> = {
+  look: 3800, think: 4200, loading: 4200,
+  watch: 5000, cry: 4500, scared: 3500, nervous: 4000, dance: 6000, angry: 3000, protest: 5000, bored: 4000,
+};
 const SOUND: Partial<Record<string, [SfxName, number]>> = {
   welcome: ["chime", 0.4], wave: ["boop", 0.4], bounce: ["pop", 0.4], celebrate: ["success", 0.5],
   success: ["success", 0.5], error: ["error", 0.35], wink: ["click", 0.3], think: ["tap", 0.3],
@@ -132,13 +182,16 @@ let returnTimer = 0;
 
 function setState(name: string) {
   window.clearTimeout(returnTimer);
-  el.play(name);
+  playState(name);
 }
 
 function sound(name: SfxName, volume: number) {
   if (!settings?.sound) return;
   sfx.play(name, { volume });
 }
+
+/** What the mascot goes back to after a move: watching or protesting while a video is on. */
+const restState = () => (watchPhase === "watching" ? "watch" : watchPhase === "protest" ? (mayWalk() ? "protest" : "angry") : "idle");
 
 /** Play a move. `quiet` skips the sound (used for the mascot's own idle moves). */
 function doMove(name: string, quiet = false) {
@@ -147,6 +200,7 @@ function doMove(name: string, quiet = false) {
   if (name === "sleep") return goToSleep();
   if (asleep) asleep = false;
   if (walking && name !== "idle") walking.cancel();
+  window.clearTimeout(reactTimer);
   setState(name);
   if (!quiet) {
     const s = SOUND[name];
@@ -155,7 +209,8 @@ function doMove(name: string, quiet = false) {
   }
   const span = ONE_SHOT[name] ?? TIMED[name] ?? 900;
   bump(span + 500);
-  if (TIMED[name]) returnTimer = window.setTimeout(() => setState("idle"), TIMED[name]);
+  if (TIMED[name]) returnTimer = window.setTimeout(() => setState(restState()), TIMED[name]);
+  else if (ONE_SHOT[name] && watchPhase !== "off") returnTimer = window.setTimeout(() => setState(restState()), ONE_SHOT[name]);
 }
 
 function goToSleep() {
@@ -174,8 +229,88 @@ function wake() {
 
 // ---------- Walking along the screen edge ----------
 
+/** Turn to face `to` radians (0 faces the user), eased. */
+function turn(to: number, ms = 380, isCancelled: () => boolean = () => false) {
+  return new Promise<void>((resolve) => {
+    const root = stage()?.mascot?.root;
+    if (!root) return resolve();
+    const from = root.rotation.y;
+    if (reduced || Math.abs(to - from) < 0.01) {
+      root.rotation.y = to;
+      return resolve();
+    }
+    const t0 = performance.now();
+    const step = () => {
+      const t = Math.min(1, (performance.now() - t0) / ms);
+      const r = stage()?.mascot?.root;
+      if (r) r.rotation.y = from + (to - from) * easeOutCubic(t);
+      if (t < 1 && !isCancelled()) requestAnimationFrame(step);
+      else resolve();
+    };
+    step();
+  });
+}
+
+/**
+ * Walk to `targetX` (physical pixels), gliding to `targetY` on the way if given, and end facing
+ * `endFacing` (radians). Resolves false if cancelled.
+ */
+async function walkTo(targetX: number, opts: { targetY?: number; endFacing?: number; whoosh?: boolean } = {}): Promise<boolean> {
+  walking?.cancel();
+  const [pos, mon] = await Promise.all([win.outerPosition(), currentMonitor()]);
+  const f = mon?.scaleFactor ?? 1;
+  const travel = targetX - pos.x;
+  const travelY = (opts.targetY ?? pos.y) - pos.y;
+  if (Math.abs(travel) < 12 * f) {
+    if (travelY) await win.setPosition(new PhysicalPosition(targetX, pos.y + travelY)).catch(() => {});
+    await turn(opts.endFacing ?? 0);
+    return true;
+  }
+  const speed = 75 * f; // physical pixels per second
+  const duration = Math.max(1200, (Math.abs(travel) / speed) * 1000);
+  const facing = Math.sign(travel) * 0.85; // radians: three-quarter view toward the walk
+
+  let cancelled = false;
+  let raf = 0;
+  const me = { cancel: () => (cancelled = true) };
+  walking = me;
+  setState("walk");
+  if (opts.whoosh && !calm) sound("whoosh", 0.18);
+  bump(duration + 380 * 2 + 600);
+
+  await turn(facing, 380, () => cancelled);
+  let pending = false;
+  await new Promise<void>((resolve) => {
+    const t0 = performance.now();
+    const step = () => {
+      if (cancelled) return resolve();
+      const t = Math.min(1, (performance.now() - t0) / duration);
+      const e = easeInOutSine(t);
+      const x = Math.round(pos.x + travel * e);
+      const y = Math.round(pos.y + travelY * e);
+      if (!pending) {
+        pending = true;
+        void win.setPosition(new PhysicalPosition(x, y)).finally(() => (pending = false));
+      }
+      if (t < 1) raf = requestAnimationFrame(step);
+      else resolve();
+    };
+    raf = requestAnimationFrame(step);
+  });
+  cancelAnimationFrame(raf);
+  const wasCancelled = cancelled;
+  if (!wasCancelled) await win.setPosition(new PhysicalPosition(targetX, pos.y + travelY)).catch(() => {});
+  cancelled = false; // let the turn back finish
+  if (!asleep && walking === me) setState(restState());
+  await turn(opts.endFacing ?? 0);
+  if (walking === me) walking = null;
+  if (!wasCancelled) bump(500);
+  return !wasCancelled;
+}
+
+/** The mascot's own short stroll along the edge. */
 async function walk() {
-  if (walking || asleep || hidden || reduced) return;
+  if (walking || asleep || hidden || reduced || watchPhase !== "off") return;
   const [pos, size, mon] = await Promise.all([win.outerPosition(), win.outerSize(), currentMonitor()]);
   if (!mon) return;
   const f = mon.scaleFactor;
@@ -185,59 +320,217 @@ async function walk() {
   const dist = rand(90, 240) * f;
   if (pos.x + dir * dist < minX || pos.x + dir * dist > maxX) dir = -dir;
   const target = Math.round(Math.min(maxX, Math.max(minX, pos.x + dir * dist)));
-  const travel = target - pos.x;
-  if (Math.abs(travel) < 30 * f) return;
+  if (Math.abs(target - pos.x) < 30 * f) return;
+  await walkTo(target, { whoosh: true });
+}
 
-  const speed = 75 * f; // physical pixels per second
-  const duration = Math.max(1200, (Math.abs(travel) / speed) * 1000);
-  const turnMs = 380;
-  const facing = Math.sign(travel) * 0.85; // radians: three-quarter view toward the walk
+// ---------- Watch with me ----------
 
-  let cancelled = false;
-  let raf = 0;
-  walking = { cancel: () => (cancelled = true) };
-  setState("walk");
-  if (!calm) sound("whoosh", 0.18);
-  bump(duration + turnMs * 2 + 600);
+/** Where the mascot was before the video started, and its watching seat at the bottom edge. */
+let home: { x: number; y: number } | null = null;
+let seat: { x: number; y: number } | null = null;
+let reactTimer = 0;
+let reacting: string | null = null;
+/** Bumps on every watch event, so the steps of an older one stop. */
+let watchGen = 0;
 
-  const turn = (from: number, to: number) =>
-    new Promise<void>((resolve) => {
-      const t0 = performance.now();
-      const step = () => {
-        const t = Math.min(1, (performance.now() - t0) / turnMs);
-        const root = stage()?.mascot?.root;
-        if (root) root.rotation.y = from + (to - from) * easeOutCubic(t);
-        if (t < 1 && !cancelled) raf = requestAnimationFrame(step);
-        else resolve();
-      };
-      step();
-    });
+/** Calm mode and reduced motion: no walking to the middle, express with the face only. */
+const mayWalk = () => !calm && !reduced;
 
-  await turn(0, facing);
-  let pending = false;
-  await new Promise<void>((resolve) => {
-    const t0 = performance.now();
-    const step = () => {
-      if (cancelled) return resolve();
-      const t = Math.min(1, (performance.now() - t0) / duration);
-      const x = Math.round(pos.x + travel * easeInOutSine(t));
-      if (!pending) {
-        pending = true;
-        void win.setPosition(new PhysicalPosition(x, pos.y)).finally(() => (pending = false));
-      }
-      if (t < 1) raf = requestAnimationFrame(step);
-      else resolve();
-    };
-    raf = requestAnimationFrame(step);
-  });
-  cancelAnimationFrame(raf);
-  const wasCancelled = cancelled;
-  if (!wasCancelled) await win.setPosition(new PhysicalPosition(target, pos.y)).catch(() => {});
-  cancelled = false; // let the turn back finish
-  if (!asleep) setState("idle");
-  await turn(stage()?.mascot?.root.rotation.y ?? facing, 0);
-  walking = null;
-  if (!wasCancelled) bump(500);
+/** Reactions that are mostly body movement; calm mode and reduced motion skip them. */
+const BODY_ONLY = new Set(["dance", "clap", "cheer", "celebrate", "bounce"]);
+
+async function screenGeometry() {
+  const [pos, size, mon] = await Promise.all([win.outerPosition(), win.outerSize(), currentMonitor()]);
+  if (!mon) return null;
+  const wa = mon.workArea;
+  return {
+    pos,
+    bottomY: wa.position.y + wa.size.height - size.height,
+    centerX: Math.round(wa.position.x + (wa.size.width - size.width) / 2),
+    screenMid: wa.position.x + wa.size.width / 2,
+    width: size.width,
+  };
+}
+
+/** A three-quarter turn towards the middle of the screen, where the video is. */
+async function faceScreen() {
+  const g = await screenGeometry();
+  if (!g) return;
+  const dx = g.screenMid - (g.pos.x + g.width / 2);
+  await turn(Math.abs(dx) < g.width ? 0 : Math.sign(dx) * 0.55, 520);
+}
+
+function watchLoop() {
+  window.clearTimeout(reactTimer);
+  reacting = null;
+  setState("watch");
+  el.removeAttribute("follow-pointer"); // eyes stay on the screen, not on the pointer
+  bump(900);
+}
+
+async function startWatching() {
+  const gen = ++watchGen;
+  walking?.cancel();
+  window.clearTimeout(reactTimer);
+  asleep = false;
+  watchPhase = "watching";
+  const g = await screenGeometry();
+  if (!g || gen !== watchGen) return;
+  if (!home) home = { x: g.pos.x, y: g.pos.y };
+  seat = { x: g.pos.x, y: g.bottomY };
+  // Settle at the bottom edge (it usually sits there already).
+  if (Math.abs(g.pos.y - g.bottomY) > 2) {
+    if (reduced) await win.setPosition(new PhysicalPosition(seat.x, seat.y)).catch(() => {});
+    else await walkTo(seat.x, { targetY: seat.y });
+  }
+  if (gen !== watchGen) return;
+  watchLoop();
+  await faceScreen();
+}
+
+type Reaction = { name: string; intensity: number; holdMs: number; bpm: number | null; again: boolean };
+
+function react(r: Reaction) {
+  if (watchPhase !== "watching" || hidden || walking || dragging) return;
+  if ((calm || reduced) && BODY_ONLY.has(r.name)) return;
+  if (r.again) {
+    // Still going: hold the loop a little longer.
+    if (reacting !== r.name) return;
+    window.clearTimeout(reactTimer);
+    reactTimer = window.setTimeout(watchLoop, r.holdMs);
+    bump(Math.min(r.holdMs, 4000));
+    return;
+  }
+  window.clearTimeout(reactTimer);
+  window.clearTimeout(returnTimer);
+  reacting = r.name;
+  const played = playState(r.name);
+  if (r.name === "dance" && r.bpm) stage()?.setTempo?.(r.bpm);
+  const span = LOOPS.has(r.name) ? Math.max(1500, r.holdMs) : (ONE_SHOT[played] ?? ONE_SHOT[r.name] ?? 2000);
+  bump(span + 300);
+  reactTimer = window.setTimeout(watchLoop, span);
+}
+
+async function onPause() {
+  const gen = ++watchGen;
+  window.clearTimeout(reactTimer);
+  reacting = null;
+  asleep = false;
+  watchPhase = "protest";
+  setState("angry");
+  bump(1600);
+  if (!mayWalk()) return; // face only: stays put and stays cross
+  await wait(1300);
+  const g = await screenGeometry();
+  if (!g || gen !== watchGen) return;
+  await walkTo(g.centerX, { targetY: g.bottomY });
+  if (gen !== watchGen) return;
+  setState("protest");
+  bump(1200);
+}
+
+async function backToSeat(gen: number) {
+  if (!seat) return;
+  const g = await screenGeometry();
+  if (!g || gen !== watchGen) return;
+  if (Math.abs(g.pos.x - seat.x) <= 8 && Math.abs(g.pos.y - seat.y) <= 8) return;
+  if (mayWalk()) await walkTo(seat.x, { targetY: seat.y });
+  else await win.setPosition(new PhysicalPosition(seat.x, seat.y)).catch(() => {});
+}
+
+async function onResume() {
+  const gen = ++watchGen;
+  watchPhase = "watching";
+  asleep = false;
+  window.clearTimeout(reactTimer);
+  window.clearTimeout(returnTimer);
+  const played = playState(mayWalk() ? "cheer" : "love");
+  bump(2400);
+  await wait(ONE_SHOT[played] ?? 1800);
+  if (gen !== watchGen) return;
+  await backToSeat(gen);
+  if (gen !== watchGen) return;
+  watchLoop();
+  await faceScreen();
+}
+
+async function onGiveUp() {
+  const gen = ++watchGen;
+  watchPhase = "asleep";
+  window.clearTimeout(reactTimer);
+  setState("bored");
+  bump(1500);
+  await wait(4500);
+  if (gen !== watchGen) return;
+  setState("yawn");
+  bump(2800);
+  await wait(ONE_SHOT.yawn);
+  if (gen !== watchGen) return;
+  goToSleep();
+}
+
+async function onWake() {
+  const gen = ++watchGen;
+  asleep = false;
+  watchPhase = "watching";
+  setState("welcome");
+  bump(2600);
+  await wait(1600);
+  if (gen !== watchGen) return;
+  await backToSeat(gen);
+  if (gen !== watchGen) return;
+  watchLoop();
+  await faceScreen();
+}
+
+async function stopWatching() {
+  const gen = ++watchGen;
+  const napping = watchPhase === "asleep" && asleep;
+  watchPhase = "off";
+  reacting = null;
+  window.clearTimeout(reactTimer);
+  el.setAttribute("follow-pointer", "");
+  const back = home;
+  home = null;
+  seat = null;
+  if (napping) return; // let it nap; the usual wake rules apply again
+  await turn(0);
+  if (back && gen === watchGen) {
+    const g = await screenGeometry();
+    if (g && (Math.abs(g.pos.x - back.x) > 8 || Math.abs(g.pos.y - back.y) > 8)) {
+      if (mayWalk()) await walkTo(back.x, { targetY: back.y });
+      else await win.setPosition(new PhysicalPosition(back.x, back.y)).catch(() => {});
+    }
+  }
+  if (gen === watchGen) {
+    setState("idle");
+    bump(600);
+  }
+}
+
+type WatchMsg =
+  | { event: "start" | "pause" | "resume" | "giveUp" | "wake" | "stop"; title?: string; app?: string }
+  | ({ event: "react" } & Reaction);
+
+function onWatch(m: WatchMsg) {
+  if (hidden && m.event !== "stop") return;
+  switch (m.event) {
+    case "start":
+      return void startWatching();
+    case "react":
+      return react(m);
+    case "pause":
+      return void onPause();
+    case "resume":
+      return void onResume();
+    case "giveUp":
+      return void onGiveUp();
+    case "wake":
+      return void onWake();
+    case "stop":
+      return void stopWatching();
+  }
 }
 
 // ---------- The mascot's own life ----------
@@ -252,7 +545,7 @@ function scheduleLife() {
 
 function lifeTick() {
   scheduleLife();
-  if (asleep || hidden || walking || reduced || dragging) return;
+  if (asleep || hidden || walking || reduced || dragging || watchPhase !== "off") return;
   const r = Math.random();
   if (calm) return doMove(r < 0.6 ? "look" : "wink", true);
   if (r < 0.38) doMove("look", true);
@@ -281,15 +574,22 @@ window.addEventListener("pointermove", (e) => {
     down = null;
     dragging = true;
     walking?.cancel();
-    void win.startDragging().finally(() => {
+    void win.startDragging().finally(async () => {
       dragging = false;
+      // Dropped somewhere new while watching: that is the new seat.
+      if (watchPhase === "watching" && seat) {
+        const p = await win.outerPosition();
+        seat = { x: p.x, y: p.y };
+      }
     });
   }
 });
 
 window.addEventListener("pointerup", () => {
   if (down && !dragging) {
-    if (asleep) wake();
+    if (watchPhase === "protest") doMove("angry", true);
+    else if (watchPhase === "watching") doMove("shy", true);
+    else if (asleep) wake();
     else doMove("celebrate");
   }
   down = null;
@@ -330,6 +630,7 @@ el.addEventListener("hatchling:ready", () => {
       /* storage full or unavailable: fine */
     }
   }
+  if (watchPhase === "watching") watchLoop();
   bump(2500);
 });
 
@@ -346,7 +647,12 @@ el.addEventListener("hatchling:error", () => {
   }, RETRY_MS);
 });
 
-el.addEventListener("hatchling:done", () => bump(400));
+el.addEventListener("hatchling:done", (e) => {
+  bump(400);
+  // A one-shot reaction ended: back to watching straight away.
+  const state = (e as CustomEvent<{ state: string }>).detail?.state;
+  if (watchPhase === "watching" && reacting && state === reacting && !LOOPS.has(state)) watchLoop();
+});
 
 // ---------- Messages from the app ----------
 
@@ -374,6 +680,7 @@ async function main() {
     showMascot(e.payload.mascotId);
   });
   await listen<string>("pet:move", (e) => doMove(e.payload));
+  await listen<WatchMsg>("pet:watch", (e) => onWatch(e.payload));
   await listen<boolean>("pet:visibility", (e) => {
     hidden = !e.payload;
     if (hidden) {
@@ -385,6 +692,9 @@ async function main() {
   });
   await listen<{ idle: boolean; near: boolean; moved: boolean }>("pet:presence", (e) => {
     const { idle, near, moved } = e.payload;
+    // Watching a film means no keyboard or mouse for a long time; that is not being away.
+    // While watching along, only playback puts it to sleep or wakes it.
+    if (watchPhase !== "off") return;
     if (asleep && near && moved) return wake();
     if (idle && !asleep) return goToSleep();
     if (near && !asleep) breathe(LOW_HOLD_AWAKE);
