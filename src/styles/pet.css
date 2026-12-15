@@ -1,4 +1,6 @@
-/* The mascot window is transparent: only the mascot (and, when the plan asks for it, its badge) shows. */
+/* The mascot window is transparent: only the mascot (and, when the plan asks for it, its badge) shows.
+   The badge is the element's own centred strip under the mascot; it is not restyled here. The window
+   is 220 px tall for a 180 px mascot so the strip fits below it without clipping. */
 :root {
   color-scheme: light;
   background: transparent;
