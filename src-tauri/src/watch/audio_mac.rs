@@ -51,7 +51,7 @@ define_class!(
 
     unsafe impl SCStreamOutput for AudioOutput {
         #[unsafe(method(stream:didOutputSampleBuffer:ofType:))]
-        unsafe fn stream_didOutputSampleBuffer_ofType(
+        unsafe fn did_output_sample_buffer(
             &self,
             _stream: &SCStream,
             sample_buffer: &CMSampleBuffer,
