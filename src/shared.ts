@@ -20,6 +20,8 @@ export interface StageLike {
   start(): void;
   stop(): void;
   renderFrame(): void;
+  /** Camera distance multiplier (1 = framed shot). Optional in older engines. */
+  setZoom?(factor: number): void;
   mascot: {
     update(dt: number): void;
     readonly state: string;

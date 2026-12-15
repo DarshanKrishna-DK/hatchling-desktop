@@ -180,7 +180,7 @@ These are the words to put on the download page and in the README. They are writ
 
 ### macOS (macOS 11 Big Sur or later, Intel and Apple silicon)
 
-1. Download **Hatchling-Desktop.dmg** from the releases page.
+1. Download the file that ends in **`_universal.dmg`** (for example `Hatchling Desktop_0.1.0_universal.dmg`) from the releases page.
 2. Open the file and drag **Hatchling Desktop** into the **Applications** folder.
 3. Open **Hatchling Desktop** from Applications. macOS says it cannot check the app for malware and will not open it. Click **Done** (or **OK**). Do not click Move to Trash.
 4. Open **System Settings**, then **Privacy & Security**. Scroll down to **Security**. You will see a line saying "Hatchling Desktop" was blocked. Click **Open Anyway**.
@@ -197,7 +197,7 @@ xattr -dr com.apple.quarantine "/Applications/Hatchling Desktop.app"
 
 ### Windows (Windows 10 and 11)
 
-1. Download **Hatchling-Desktop-setup.exe** from the releases page.
+1. Download the file that ends in **`_x64-setup.exe`** (for example `Hatchling Desktop_0.1.0_x64-setup.exe`) from the releases page.
 2. Open it. If Windows shows a blue box saying **"Windows protected your PC"**, click **More info**.
 3. Check that the app name says Hatchling Desktop, then click **Run anyway**.
 4. The installer runs without asking for an administrator password (it installs just for you). When it finishes, your mascot appears in the bottom right corner, and the Hatchling icon is in the taskbar notification area.

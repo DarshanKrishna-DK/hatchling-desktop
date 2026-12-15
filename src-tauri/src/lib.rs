@@ -287,7 +287,7 @@ fn open_settings(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
         .title("Hatchling Desktop")
-        .inner_size(460.0, 640.0)
+        .inner_size(460.0, 720.0)
         .min_inner_size(400.0, 520.0)
         .resizable(true)
         .maximizable(false)
@@ -592,7 +592,13 @@ fn start_hook(app: &AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         // Must be first: a second launch shows the running mascot instead of starting another.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_pet(app)))
+        // `--settings` (on the first or a second launch) opens the settings window.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            show_pet(app);
+            if args.iter().any(|a| a == "--settings") {
+                open_settings(app);
+            }
+        }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
@@ -627,6 +633,9 @@ pub fn run() {
             start_hook(&handle);
             spawn_presence(&handle);
             spawn_update_checks(&handle);
+            if std::env::args().any(|a| a == "--settings") {
+                open_settings(&handle);
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

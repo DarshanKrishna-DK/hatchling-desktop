@@ -77,7 +77,7 @@ preview.addEventListener("hatchling:ready", () => {
     if (previewId === settings.mascotId) {
       setStatus(`${name} is already on your desktop.`, "ok");
     } else {
-      setStatus(`${name} is ready. Use it to put it on your desktop.`, "ok");
+      setStatus(`${name} is ready. Click Use this mascot to put it on your desktop.`, "ok");
       useBtn.disabled = false;
     }
   }

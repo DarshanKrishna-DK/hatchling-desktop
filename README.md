@@ -72,6 +72,8 @@ Everything else is in the tray menu (Windows) or menu bar menu (macOS):
 - **Move to the corner** brings it back to the bottom right.
 - **Check for updates** and **Quit Hatchling**.
 
+Cannot find the tray icon? Open Hatchling Desktop again from the Start menu (Windows) or Applications (macOS) and the mascot comes back. On Windows you can also open the settings window directly with `"%LOCALAPPDATA%\Hatchling Desktop\hatchling-desktop.exe" --settings`.
+
 If your computer is set to reduce motion (Windows: Settings > Accessibility > Visual effects > Animation effects; macOS: System Settings > Accessibility > Display > Reduce motion), the mascot holds still poses and never walks.
 
 ### Using your own mascot

@@ -46,6 +46,10 @@ let settleTimer = 0;
 
 const LOW_FPS_AWAKE = 12;
 const LOW_FPS_ASLEEP = 5;
+/** After a move, breathe at the low frame rate for this long, then hold still (0 fps). */
+const LOW_HOLD_AWAKE = 6000;
+const LOW_HOLD_ASLEEP = 4000;
+let stillTimer = 0;
 
 const stage = () => el.stage ?? null;
 
@@ -53,6 +57,7 @@ function setMode(next: Mode) {
   const s = stage();
   mode = next;
   window.clearTimeout(lowTimer);
+  window.clearTimeout(stillTimer);
   lowTimer = 0;
   if (!s) return;
   if (next === "live") {
@@ -89,6 +94,17 @@ function bump(ms: number) {
   settleTimer = window.setTimeout(settle, Math.max(16, liveUntil - performance.now()));
 }
 
+/** Breathe gently (low frame rate) for `ms`, then hold still. Never slows down a live stage. */
+function breathe(ms: number) {
+  if (hidden || mode === "live") return;
+  if (reduced) return setMode("still");
+  if (mode !== "low") setMode("low");
+  window.clearTimeout(stillTimer);
+  stillTimer = window.setTimeout(() => {
+    if (mode === "low") setMode("still");
+  }, ms);
+}
+
 function settle() {
   if (hidden) return setMode("off");
   const left = liveUntil - performance.now();
@@ -96,7 +112,9 @@ function settle() {
     settleTimer = window.setTimeout(settle, Math.max(250, left));
     return;
   }
-  setMode(reduced ? "still" : "low");
+  if (reduced) return setMode("still");
+  setMode("low");
+  breathe(asleep ? LOW_HOLD_ASLEEP : LOW_HOLD_AWAKE);
 }
 
 // ---------- Moves ----------
@@ -214,6 +232,7 @@ async function walk() {
   });
   cancelAnimationFrame(raf);
   const wasCancelled = cancelled;
+  if (!wasCancelled) await win.setPosition(new PhysicalPosition(target, pos.y)).catch(() => {});
   cancelled = false; // let the turn back finish
   if (!asleep) setState("idle");
   await turn(stage()?.mascot?.root.rotation.y ?? facing, 0);
@@ -298,7 +317,11 @@ function showMascot(id: string | null) {
   }
 }
 
+/** Pull the camera back a little so jumps and spins stay inside the small window. */
+const ZOOM = 1.3;
+
 el.addEventListener("hatchling:ready", () => {
+  stage()?.setZoom?.(ZOOM);
   const id = el.getAttribute("mascot-id");
   if (id && el.recipe) {
     try {
@@ -364,6 +387,7 @@ async function main() {
     const { idle, near, moved } = e.payload;
     if (asleep && near && moved) return wake();
     if (idle && !asleep) return goToSleep();
+    if (near && !asleep) breathe(LOW_HOLD_AWAKE);
   });
 }
 
