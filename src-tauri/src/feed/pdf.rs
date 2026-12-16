@@ -8,10 +8,10 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
-const PROTECTED: &str = "This PDF is password protected.";
+pub(super) const PROTECTED: &str = "This PDF is password protected.";
 const BROKEN: &str = "I could not read this PDF. It may be damaged.";
 
-fn pdf_fail(e: lopdf::Error) -> Fail {
+pub(super) fn pdf_fail(e: lopdf::Error) -> Fail {
     match e {
         lopdf::Error::InvalidPassword | lopdf::Error::Decryption(_) => Fail::Msg(PROTECTED.into()),
         lopdf::Error::IO(io) => io.into(),
@@ -24,7 +24,7 @@ pub fn page_count(path: &Path) -> Option<u32> {
     Document::load_metadata(path).ok().map(|m| m.page_count).filter(|n| *n > 0)
 }
 
-fn load(path: &Path) -> Res<Document> {
+pub(super) fn load(path: &Path) -> Res<Document> {
     check_size(path)?;
     let mut doc = Document::load(path).map_err(pdf_fail)?;
     if doc.is_encrypted() {
@@ -45,7 +45,7 @@ fn load(path: &Path) -> Res<Document> {
 }
 
 /// Write `doc` as `stem.pdf` in `dir`. Uses object streams, which keeps the file small.
-fn save(doc: &mut Document, dir: &Path, stem: &str) -> Res<PathBuf> {
+pub(super) fn save(doc: &mut Document, dir: &Path, stem: &str) -> Res<PathBuf> {
     if doc.version.as_str() < "1.5" {
         doc.version = "1.5".into();
     }
@@ -63,7 +63,7 @@ fn save(doc: &mut Document, dir: &Path, stem: &str) -> Res<PathBuf> {
 // ---------- Page tree helpers ----------
 
 /// A page attribute that may be set on the page or on any of its parents.
-fn inherited(doc: &Document, page_id: ObjectId, key: &[u8]) -> Option<Object> {
+pub(super) fn inherited(doc: &Document, page_id: ObjectId, key: &[u8]) -> Option<Object> {
     let mut current = page_id;
     let mut seen = HashSet::new();
     while seen.insert(current) {
@@ -186,7 +186,7 @@ fn finish_document(doc: &mut Document, pages_id: ObjectId, kids: &[ObjectId]) {
 }
 
 /// A new document holding the given pages (1-based numbers) of `src`, in that order.
-fn extract(src: &Document, numbers: &[u32]) -> Res<Document> {
+pub(super) fn extract(src: &Document, numbers: &[u32]) -> Res<Document> {
     let pages = src.get_pages();
     let ids: Vec<ObjectId> = numbers.iter().filter_map(|n| pages.get(n).copied()).collect();
     if ids.is_empty() {
@@ -609,7 +609,8 @@ pub fn text_of(doc: &Document, ctx: &Ctx) -> Res<String> {
     Ok(out)
 }
 
-pub fn copy_text(input: &Path, ctx: &Ctx) -> Res<Outcome> {
+/// The words in a PDF. Scanned pages are read from their pictures.
+pub fn read_text(input: &Path, ctx: &Ctx) -> Res<String> {
     let doc = load(input)?;
     let pages = doc.get_pages().len();
     let text = text_of(&doc, ctx)?;
@@ -627,6 +628,11 @@ pub fn copy_text(input: &Path, ctx: &Ctx) -> Res<Outcome> {
     } else {
         text
     };
+    Ok(text)
+}
+
+pub fn copy_text(input: &Path, ctx: &Ctx) -> Res<Outcome> {
+    let text = read_text(input, ctx)?;
     let words = text.split_whitespace().count();
     Ok(Outcome { note: Some(if words == 1 { "1 word copied".into() } else { format!("{words} words copied") }), text: Some(text), ..Default::default() })
 }

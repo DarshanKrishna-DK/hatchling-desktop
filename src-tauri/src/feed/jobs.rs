@@ -206,7 +206,7 @@ fn run_job(inner: &Inner, job: &Job) -> Event {
 }
 
 fn done_event(inner: &Inner, job_id: u64, action: &str, outcome: Outcome, took: Duration) -> Event {
-    if let Some(text) = &outcome.text {
+    if let Some(text) = outcome.text.as_ref().filter(|_| !outcome.quiet) {
         (inner.on_text)(text);
     }
     let outputs: Vec<OutputInfo> = outcome

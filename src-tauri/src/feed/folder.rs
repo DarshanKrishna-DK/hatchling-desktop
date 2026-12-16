@@ -238,6 +238,8 @@ pub fn space(input: &Path, ctx: &Ctx) -> Res<Outcome> {
             detail: format!("{}, {}%", human_size(*s), percent(*s)),
             path: Some(p.display().to_string()),
             fraction: Some(*s as f32 / biggest as f32),
+            color: None,
+            copy: None,
         })
         .collect();
     if children.len() > SHOWN {
@@ -247,6 +249,8 @@ pub fn space(input: &Path, ctx: &Ctx) -> Res<Outcome> {
             detail: format!("{}, {}%", human_size(rest), percent(rest)),
             path: None,
             fraction: Some(rest as f32 / biggest as f32),
+            color: None,
+            copy: None,
         });
     }
     let mut footer = format!("{} in {} files", human_size(total), files.len());
@@ -360,6 +364,8 @@ pub fn duplicates(input: &Path, ctx: &Ctx) -> Res<Outcome> {
                 detail: format!("{} copies, {} wasted", g.len(), human_size(waste)),
                 path: Some(g[1].display().to_string()),
                 fraction: Some(waste as f32 / biggest as f32),
+                color: None,
+                copy: None,
             }
         })
         .collect();

@@ -22,6 +22,8 @@ pub fn kind_of_bytes(head: &[u8], path: &Path) -> Kind {
             M::Image => return Kind::Image,
             M::Video => return Kind::Video,
             M::Audio => return Kind::Audio,
+            // XML and HTML are text: look closer below.
+            M::Text => {}
             M::Archive if t.mime_type() == "application/zip" => {
                 // Office files and the like are zips inside; only offer Unzip for real zips.
                 return if has_ext(path, &["zip"]) || path.extension().is_none() { Kind::Zip } else { Kind::Other };
@@ -29,7 +31,29 @@ pub fn kind_of_bytes(head: &[u8], path: &Path) -> Kind {
             _ => return Kind::Other,
         }
     }
-    if !head.is_empty() && looks_like_text(head) { Kind::Text } else { Kind::Other }
+    if head.is_empty() || !looks_like_text(head) {
+        return Kind::Other;
+    }
+    text_kind(head, path)
+}
+
+/// Which kind of text this is. The name helps here, because a table and a note look alike inside.
+fn text_kind(head: &[u8], path: &Path) -> Kind {
+    let start = String::from_utf8_lossy(&head[..head.len().min(2048)]);
+    let start = start.trim_start_matches('\u{feff}').trim_start();
+    if has_ext(path, &["svg"]) || (start.starts_with("<svg") || (start.starts_with("<?xml") && start.contains("<svg"))) {
+        return if String::from_utf8_lossy(head).contains("<svg") { Kind::Svg } else { Kind::Text };
+    }
+    if has_ext(path, &["csv", "tsv"]) {
+        return Kind::Csv;
+    }
+    if has_ext(path, &["json", "geojson", "jsonc", "webmanifest"]) || (path.extension().is_none() && (start.starts_with('{') || start.starts_with('['))) {
+        return Kind::Json;
+    }
+    if has_ext(path, &["md", "markdown", "mdown", "mkd"]) {
+        return Kind::Markdown;
+    }
+    Kind::Text
 }
 
 fn has_ext(path: &Path, exts: &[&str]) -> bool {
@@ -63,6 +87,21 @@ mod tests {
         assert_eq!(kind_of_bytes("naïve café".as_bytes(), p), Kind::Text);
         assert_eq!(kind_of_bytes(b"\0\x01\x02\x03", p), Kind::Other);
         assert_eq!(kind_of_bytes(b"", p), Kind::Other);
+    }
+
+    #[test]
+    fn kinds_of_text() {
+        let svg = br#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>"#;
+        assert_eq!(kind_of_bytes(svg, Path::new("logo.svg")), Kind::Svg);
+        assert_eq!(kind_of_bytes(svg, Path::new("logo.txt")), Kind::Svg);
+        assert_eq!(kind_of_bytes(b"not a drawing", Path::new("logo.svg")), Kind::Text);
+        assert_eq!(kind_of_bytes(b"a,b\n1,2\n", Path::new("t.csv")), Kind::Csv);
+        assert_eq!(kind_of_bytes(b"a\tb\n1\t2\n", Path::new("T.TSV")), Kind::Csv);
+        assert_eq!(kind_of_bytes(b"a,b\n1,2\n", Path::new("t.txt")), Kind::Text);
+        assert_eq!(kind_of_bytes(b"{\"a\": 1}", Path::new("x.json")), Kind::Json);
+        assert_eq!(kind_of_bytes(b"  [1, 2]", Path::new("data")), Kind::Json);
+        assert_eq!(kind_of_bytes(b"# Title\n\nHello", Path::new("README.md")), Kind::Markdown);
+        assert_eq!(kind_of_bytes(b"# Title\n\nHello", Path::new("notes.txt")), Kind::Text);
     }
 
     #[test]

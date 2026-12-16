@@ -14,12 +14,18 @@
 pub mod folder;
 pub mod hash;
 pub mod images;
+pub mod info;
 pub mod jobs;
+pub mod markdown;
 pub mod meta;
 pub mod naming;
 pub mod native;
+pub mod paper;
 pub mod pdf;
+pub mod pdf_more;
+pub mod pictures;
 pub mod sniff;
+pub mod tables;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -38,6 +44,12 @@ pub enum Kind {
     Folder,
     Video,
     Audio,
+    /// A drawing made of shapes (SVG).
+    Svg,
+    /// A table as text (CSV or TSV).
+    Csv,
+    Json,
+    Markdown,
     Text,
     Other,
 }
@@ -56,6 +68,9 @@ pub struct Item {
     pub width: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// A PDF that needs a password before anything can be done with it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,8 +83,12 @@ pub struct Choice {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum OptSpec {
-    Choice { id: &'static str, label: &'static str, choices: Vec<Choice>, default: &'static str },
-    Text { id: &'static str, label: &'static str, placeholder: &'static str, hint: &'static str },
+    /// Pick one. `list` shows the choices as a short list instead of round pills (for long names).
+    Choice { id: &'static str, label: &'static str, choices: Vec<Choice>, default: &'static str, list: bool },
+    /// Type a short answer. `secret` hides what is typed (passwords); `optional` allows an empty answer.
+    Text { id: &'static str, label: &'static str, placeholder: &'static str, hint: &'static str, secret: bool, optional: bool },
+    /// Put the pages of a PDF in a new order, in a small strip. The answer is a list such as "3,1,2".
+    Order { id: &'static str, label: &'static str, hint: &'static str },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -131,6 +150,18 @@ pub struct Row {
     /// 0 to 1, drawn as a bar.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fraction: Option<f32>,
+    /// A colour to show beside the row, such as "#1A2B3C".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Text that a click on the row puts on the clipboard.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy: Option<String>,
+}
+
+impl Row {
+    pub fn new(label: impl Into<String>, detail: impl Into<String>) -> Self {
+        Row { label: label.into(), detail: detail.into(), path: None, fraction: None, color: None, copy: None }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -151,6 +182,8 @@ pub struct Outcome {
     pub note: Option<String>,
     /// Text put on the clipboard (Copy text, Checksum, Copy path).
     pub text: Option<String>,
+    /// Keep `text` off the clipboard until the user asks for it on the card.
+    pub quiet: bool,
     pub report: Option<Report>,
 }
 
@@ -226,10 +259,14 @@ pub fn inspect(paths: &[PathBuf]) -> Inspection {
             pages: None,
             width: None,
             height: None,
+            locked: false,
         };
         if i < DETAIL_LIMIT {
             match kind {
-                Kind::Pdf => item.pages = pdf::page_count(path),
+                Kind::Pdf => {
+                    item.locked = pdf_more::needs_password(path);
+                    item.pages = if item.locked { None } else { pdf::page_count(path) };
+                }
                 Kind::Image => {
                     if let Some((w, h)) = images::dimensions(path) {
                         item.width = Some(w);
@@ -266,12 +303,20 @@ fn summary_of(items: &[Item]) -> String {
 }
 
 fn choice(id: &'static str, label: &'static str, default: &'static str, choices: &[(&'static str, &'static str)]) -> OptSpec {
-    OptSpec::Choice {
-        id,
-        label,
-        default,
-        choices: choices.iter().map(|(value, label)| Choice { value, label }).collect(),
-    }
+    OptSpec::Choice { id, label, default, choices: choices.iter().map(|(value, label)| Choice { value, label }).collect(), list: false }
+}
+
+/// A choice with long names, shown as a list.
+fn list(id: &'static str, label: &'static str, default: &'static str, choices: &[(&'static str, &'static str)]) -> OptSpec {
+    OptSpec::Choice { id, label, default, choices: choices.iter().map(|(value, label)| Choice { value, label }).collect(), list: true }
+}
+
+fn text(id: &'static str, label: &'static str, placeholder: &'static str, hint: &'static str) -> OptSpec {
+    OptSpec::Text { id, label, placeholder, hint, secret: false, optional: false }
+}
+
+fn secret(id: &'static str, label: &'static str, hint: &'static str) -> OptSpec {
+    OptSpec::Text { id, label, placeholder: "Password", hint, secret: true, optional: false }
 }
 
 fn level() -> OptSpec {
@@ -282,12 +327,14 @@ fn action(id: &'static str, label: &'static str, hint: &'static str, icon: &'sta
     Action { id, label, hint, icon, options, primary: false }
 }
 
-/// The actions for what was fed, the best one first.
+/// The actions for what was fed, the best one first. The window shows the first seven and
+/// keeps the rest behind More.
 pub fn actions_for(items: &[Item]) -> Vec<Action> {
     if items.is_empty() {
         return Vec::new();
     }
     let n = items.len();
+    let one = n == 1;
     let all = |k: Kind| items.iter().all(|i| i.kind == k);
     let mut out: Vec<Action> = Vec::new();
 
@@ -295,18 +342,17 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
         let order = choice("order", "Order", "name", &[("name", "By name"), ("fed", "As dropped")]);
         out.push(action("pdf.merge", "Merge", "Join them into one PDF", "merge", vec![order.clone()]));
         out.push(action("pdf.merge_shrink", "Merge small", "Join them and make the result smaller", "shrink", vec![order, level()]));
+    } else if all(Kind::Pdf) && items[0].locked {
+        out.push(action("pdf.unlock", "Unlock", "Save a copy that opens without the password", "unlock", vec![secret("password", "Password", "The password that opens this PDF")]));
     } else if all(Kind::Pdf) {
         let many_pages = items[0].pages.map(|p| p > 1).unwrap_or(true);
         out.push(action("pdf.shrink", "Shrink", "Make the PDF smaller", "shrink", vec![level()]));
         if many_pages {
             out.push(action("pdf.split", "Split", "One PDF for each page", "split", vec![]));
-            out.push(action(
-                "pdf.pick",
-                "Pick pages",
-                "Keep only the pages you name",
-                "pages",
-                vec![OptSpec::Text { id: "pages", label: "Pages", placeholder: "1-3, 7", hint: "Such as 1-3, 7" }],
-            ));
+            out.push(action("pdf.pick", "Pick pages", "Keep only the pages you name", "pages", vec![text("pages", "Pages", "1-3, 7", "Such as 1-3, 7")]));
+        }
+        if native::can_render_pdf() {
+            out.push(action("wb.sign", "Sign", "Put your signature on a page", "sign", vec![]));
         }
         out.push(action(
             "pdf.rotate",
@@ -325,15 +371,40 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
             ));
         }
         out.push(action("pdf.text", "Copy text", "Put the words on the clipboard", "text", vec![]));
+        out.push(action(
+            "pdf.protect",
+            "Protect",
+            "Lock it with a password",
+            "lock",
+            vec![secret("password", "New password", "Anyone who opens the copy needs this")],
+        ));
+        out.push(action("pdf.watermark", "Watermark", "Write a word across every page", "watermark", vec![text("text", "Words", "Draft", "Such as Draft or your name")]));
+        out.push(action(
+            "pdf.numbers",
+            "Page numbers",
+            "Number every page",
+            "numbers",
+            vec![choice("where", "Where", "bottom", &[("bottom", "Bottom"), ("corner", "Bottom right"), ("top", "Top right")])],
+        ));
+        if many_pages {
+            out.push(action("pdf.delete", "Delete pages", "Take out the pages you name", "delete", vec![text("pages", "Pages to delete", "2, 5-6", "Such as 2, 5-6")]));
+            out.push(action(
+                "pdf.order",
+                "Reorder",
+                "Put the pages in a new order",
+                "order",
+                vec![OptSpec::Order { id: "order", label: "New order", hint: "Drag a page, or use the arrow keys" }],
+            ));
+        }
+        out.push(action("pdf.pictures", "Get pictures", "Save the pictures inside the PDF", "extract", vec![]));
+        out.push(action("pdf.txt", "To text file", "Save the words as a text file", "textfile", vec![]));
     } else if all(Kind::Image) {
         out.push(action("img.shrink", "Shrink", "Make the file smaller", "shrink", vec![level()]));
-        out.push(action(
-            "img.convert",
-            "Convert",
-            "Save as another kind of picture",
-            "convert",
-            vec![choice("format", "Save as", "jpg", &[("png", "PNG"), ("jpg", "JPG"), ("webp", "WebP")])],
-        ));
+        let mut formats = vec![("png", "PNG"), ("jpg", "JPG"), ("webp", "WebP")];
+        if pictures::can_avif() {
+            formats.push(("avif", "AVIF"));
+        }
+        out.push(action("img.convert", "Convert", "Save as another kind of picture", "convert", vec![choice("format", "Save as", "jpg", &formats)]));
         out.push(action(
             "img.resize",
             "Resize",
@@ -341,22 +412,95 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
             "resize",
             vec![choice("size", "Size", "1080", &[("1920", "1920"), ("1080", "1080"), ("half", "Half"), ("quarter", "Quarter")])],
         ));
-        out.push(action("img.strip", "Strip info", "Remove location and camera data", "strip", vec![]));
+        out.push(action(
+            "img.crop",
+            "Crop",
+            "Cut to a shape, keeping the middle",
+            "crop",
+            vec![choice("shape", "Shape", "1:1", &[("1:1", "1:1"), ("4:5", "4:5"), ("16:9", "16:9"), ("9:16", "9:16")])],
+        ));
+        out.push(action(
+            "img.cutout",
+            "Cut out",
+            "Remove a plain background",
+            "cutout",
+            vec![choice("edge", "How much", "normal", &[("tight", "A little"), ("normal", "Normal"), ("loose", "A lot")])],
+        ));
+        if one {
+            out.push(action("wb.photo", "Edit", "Crop, turn and change the light and colour", "edit", vec![]));
+            out.push(action("wb.frame", "Frame", "Put it on a nice background", "frame", vec![]));
+        }
+        out.push(action(
+            "img.social",
+            "Social size",
+            "Fit a post, story, banner or profile picture",
+            "social",
+            vec![list(
+                "fit",
+                "For",
+                "instagram-post",
+                &[
+                    ("instagram-post", "Instagram post"),
+                    ("instagram-story", "Instagram story"),
+                    ("x-post", "X post"),
+                    ("x-header", "X header"),
+                    ("linkedin-post", "LinkedIn post"),
+                    ("linkedin-banner", "LinkedIn banner"),
+                    ("youtube-thumbnail", "YouTube thumbnail"),
+                    ("profile", "Profile picture, round"),
+                ],
+            )],
+        ));
         out.push(action("img.pdf", "Make PDF", if n > 1 { "Put them in one PDF" } else { "Put it in a PDF" }, "pdf", vec![]));
+        out.push(action(
+            "img.turn",
+            "Rotate",
+            "Turn or flip the picture",
+            "rotate",
+            vec![choice("turn", "Turn", "90", &[("90", "Right"), ("270", "Left"), ("180", "Upside down"), ("flip-h", "Mirror"), ("flip-v", "Flip")])],
+        ));
+        out.push(action("img.strip", "Strip info", "Remove location and camera data", "strip", vec![]));
         if native::can_ocr() {
             out.push(action("img.text", "Copy text", "Read the words in the picture", "text", vec![]));
         }
-    } else if all(Kind::Folder) && n == 1 {
+        if one {
+            out.push(action("img.palette", "Colours", "Find the main colours and copy their codes", "palette", vec![]));
+        }
+    } else if all(Kind::Svg) {
+        out.push(action(
+            "svg.png",
+            "To PNG",
+            "Draw it as a picture",
+            "images",
+            vec![choice("size", "Size", "1024", &[("original", "As it is"), ("512", "512"), ("1024", "1024"), ("2048", "2048")])],
+        ));
+    } else if all(Kind::Csv) && one {
+        out.push(action("csv.xlsx", "To Excel", "Save as a spreadsheet", "sheet", vec![]));
+        out.push(action("csv.json", "To JSON", "Save the rows as JSON", "braces", vec![]));
+        out.push(action("csv.clean", "Clean", "Trim spaces, drop empty and repeated rows", "clean", vec![]));
+        out.push(action("csv.stats", "Stats", "A quick look at every column", "stats", vec![]));
+    } else if all(Kind::Json) && one {
+        out.push(action("json.format", "Format", "Lay it out so it is easy to read", "braces", vec![]));
+        out.push(action("json.check", "Check", "See if it is valid JSON", "check", vec![]));
+        out.push(action("json.csv", "To CSV", "Turn a list of things into a table", "sheet", vec![]));
+    } else if all(Kind::Markdown) && one {
+        out.push(action("md.pdf", "To PDF", "Lay it out as a PDF", "pdf", vec![]));
+        out.push(action("md.html", "To HTML", "Save as a web page", "code", vec![]));
+    } else if all(Kind::Folder) && one {
         out.push(action("folder.zip", "Zip it", "Pack the folder into one zip file", "zip", vec![]));
         out.push(action("folder.space", "Space used", "See the biggest things inside", "space", vec![]));
         out.push(action("folder.dupes", "Duplicates", "Find files that are exact copies", "dupes", vec![]));
-    } else if all(Kind::Zip) && n == 1 {
+    } else if all(Kind::Zip) && one {
         out.push(action("zip.unzip", "Unzip here", "Unpack into a new folder", "unzip", vec![]));
     }
 
-    // For anything: zip (unless that is already offered or it is a zip), checksum, copy path.
+    // For anything: a card about the file, zip (unless that is already offered or it is a zip),
+    // checksum, copy path.
     let has_folder = items.iter().any(|i| i.kind == Kind::Folder);
-    if !out.iter().any(|a| a.id == "folder.zip") && !(all(Kind::Zip) && n == 1) {
+    if one && !has_folder {
+        out.push(action("any.info", "File info", "What it really is, its size, dates and fingerprints", "info", vec![]));
+    }
+    if !out.iter().any(|a| a.id == "folder.zip") && !(all(Kind::Zip) && one) {
         out.push(action("any.zip", "Zip", if n > 1 { "Pack them into one zip file" } else { "Pack it into a zip file" }, "zip", vec![]));
     }
     if !has_folder {
@@ -398,12 +542,36 @@ pub fn run(action: &str, inputs: &[PathBuf], options: &Value, ctx: &Ctx) -> Res<
         "pdf.rotate" => pdf::rotate(&inputs[0], opt(options, "turn", "90"), ctx),
         "pdf.images" => native::pdf_to_images(&inputs[0], opt(options, "format", "png"), ctx),
         "pdf.text" => pdf::copy_text(&inputs[0], ctx),
+        "pdf.txt" => pdf_more::to_text_file(&inputs[0], ctx),
+        "pdf.protect" => pdf_more::protect(&inputs[0], opt(options, "password", ""), ctx),
+        "pdf.unlock" => pdf_more::unlock(&inputs[0], opt(options, "password", ""), ctx),
+        "pdf.watermark" => pdf_more::watermark(&inputs[0], opt(options, "text", ""), ctx),
+        "pdf.numbers" => pdf_more::page_numbers(&inputs[0], opt(options, "where", "bottom"), ctx),
+        "pdf.delete" => pdf_more::delete_pages(&inputs[0], opt(options, "pages", ""), ctx),
+        "pdf.order" => pdf_more::reorder(&inputs[0], opt(options, "order", ""), ctx),
+        "pdf.pictures" => pdf_more::extract_images(&inputs[0], ctx),
         "img.shrink" => images::shrink(inputs, opt(options, "level", "balanced"), ctx),
         "img.convert" => images::convert(inputs, opt(options, "format", "jpg"), ctx),
         "img.resize" => images::resize(inputs, opt(options, "size", "1080"), ctx),
         "img.strip" => images::strip(inputs, ctx),
         "img.pdf" => pdf::from_images(inputs, ctx),
         "img.text" => native::images_to_text(inputs, ctx),
+        "img.crop" => pictures::crop(inputs, opt(options, "shape", "1:1"), ctx),
+        "img.turn" => pictures::turn(inputs, opt(options, "turn", "90"), ctx),
+        "img.cutout" => pictures::cutout(inputs, opt(options, "edge", "normal"), ctx),
+        "img.social" => pictures::social(inputs, opt(options, "fit", "instagram-post"), ctx),
+        "img.palette" => pictures::palette(&inputs[0], ctx),
+        "svg.png" => pictures::svg_to_png(inputs, opt(options, "size", "1024"), ctx),
+        "csv.xlsx" => tables::csv_to_xlsx(&inputs[0], ctx),
+        "csv.json" => tables::csv_to_json(&inputs[0], ctx),
+        "csv.clean" => tables::csv_clean(&inputs[0], ctx),
+        "csv.stats" => tables::csv_stats(&inputs[0], ctx),
+        "json.format" => tables::json_format(&inputs[0], ctx),
+        "json.check" => tables::json_check(&inputs[0], ctx),
+        "json.csv" => tables::json_to_csv(&inputs[0], ctx),
+        "md.pdf" => markdown::to_pdf(&inputs[0], ctx),
+        "md.html" => markdown::to_html(&inputs[0], ctx),
+        "any.info" => info::card(&inputs[0], ctx),
         "folder.zip" | "any.zip" => folder::zip(inputs, ctx),
         "zip.unzip" => folder::unzip(&inputs[0], ctx),
         "folder.space" => folder::space(&inputs[0], ctx),
@@ -481,7 +649,7 @@ mod tests {
 
     #[test]
     fn actions_follow_what_was_fed() {
-        let item = |kind, pages| Item { path: "x".into(), name: "x".into(), kind, size: 1, pages, width: None, height: None };
+        let item = |kind, pages| Item { path: "x".into(), name: "x".into(), kind, size: 1, pages, width: None, height: None, locked: false };
         let ids = |items: &[Item]| actions_for(items).iter().map(|a| a.id).collect::<Vec<_>>();
 
         let one_pdf = ids(&[item(Kind::Pdf, Some(4))]);
@@ -507,6 +675,31 @@ mod tests {
         assert_eq!(ids(&[item(Kind::Zip, None)])[0], "zip.unzip");
         let mixed = ids(&[item(Kind::Pdf, None), item(Kind::Image, None)]);
         assert_eq!(mixed, vec!["any.zip", "any.checksum", "any.copy_path"]);
+
+        // The second helping.
+        for id in ["pdf.protect", "pdf.watermark", "pdf.numbers", "pdf.delete", "pdf.order", "pdf.pictures", "pdf.txt", "any.info"] {
+            assert!(one_pdf.contains(&id), "{id}");
+        }
+        assert!(!single_page.contains(&"pdf.order") && !single_page.contains(&"pdf.delete"));
+        let locked = ids(&[Item { locked: true, ..item(Kind::Pdf, None) }]);
+        assert_eq!(locked[0], "pdf.unlock");
+        assert!(!locked.contains(&"pdf.shrink"));
+        let picture = ids(&[item(Kind::Image, None)]);
+        for id in ["img.crop", "img.turn", "img.cutout", "img.social", "img.palette"] {
+            assert!(picture.contains(&id), "{id}");
+        }
+        assert!(!pictures.contains(&"img.palette"), "one picture at a time");
+        assert_eq!(ids(&[item(Kind::Svg, None)])[0], "svg.png");
+        assert_eq!(ids(&[item(Kind::Csv, None)])[..4], ["csv.xlsx", "csv.json", "csv.clean", "csv.stats"]);
+        assert_eq!(ids(&[item(Kind::Json, None)])[..3], ["json.format", "json.check", "json.csv"]);
+        assert_eq!(ids(&[item(Kind::Markdown, None)])[..2], ["md.pdf", "md.html"]);
+        // Labels stay short enough for a round button.
+        for kind in [Kind::Pdf, Kind::Image, Kind::Svg, Kind::Csv, Kind::Json, Kind::Markdown, Kind::Folder, Kind::Zip, Kind::Video, Kind::Audio, Kind::Text, Kind::Other] {
+            for a in actions_for(&[item(kind, Some(3))]) {
+                assert!(a.label.chars().count() <= 12, "{} is too long", a.label);
+                assert!(!a.hint.contains('\u{2014}') && !a.hint.contains("n't"), "{}", a.hint);
+            }
+        }
 
         for set in [&one_pdf, &two_pdfs, &pictures, &folder, &mixed] {
             assert!(!set.is_empty());

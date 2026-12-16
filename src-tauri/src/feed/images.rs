@@ -60,7 +60,7 @@ fn simple(img: DynamicImage) -> DynamicImage {
     }
 }
 
-fn has_real_alpha(img: &DynamicImage) -> bool {
+pub(super) fn has_real_alpha(img: &DynamicImage) -> bool {
     match img {
         DynamicImage::ImageRgba8(p) => p.pixels().any(|p| p.0[3] != 255),
         DynamicImage::ImageLumaA8(p) => p.pixels().any(|p| p.0[1] != 255),
@@ -131,7 +131,7 @@ fn encode_jpeg_with(img: &DynamicImage, quality: u8, icc: Option<&[u8]>) -> Res<
     Ok(out)
 }
 
-fn encode_png(img: &DynamicImage, icc: Option<&[u8]>) -> Res<Vec<u8>> {
+pub(super) fn encode_png(img: &DynamicImage, icc: Option<&[u8]>) -> Res<Vec<u8>> {
     use image::ImageEncoder;
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};
     let mut out = Vec::new();
@@ -251,18 +251,20 @@ fn fit_long(img: &DynamicImage, long: u32) -> Option<DynamicImage> {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Fmt {
+pub(super) enum Fmt {
     Png,
     Jpg,
     Webp,
+    Avif,
 }
 
 impl Fmt {
-    fn ext(self) -> &'static str {
+    pub(super) fn ext(self) -> &'static str {
         match self {
             Fmt::Png => "png",
             Fmt::Jpg => "jpg",
             Fmt::Webp => "webp",
+            Fmt::Avif => "avif",
         }
     }
     fn parse(s: &str) -> Res<Self> {
@@ -270,11 +272,12 @@ impl Fmt {
             "png" => Ok(Fmt::Png),
             "jpg" | "jpeg" => Ok(Fmt::Jpg),
             "webp" => Ok(Fmt::Webp),
-            _ => fail("I can save pictures as PNG, JPG or WebP."),
+            "avif" => Ok(Fmt::Avif),
+            _ => fail("I can save pictures as PNG, JPG, WebP or AVIF."),
         }
     }
     /// The format to keep a picture in when the action does not change it.
-    fn keep(loaded: &Loaded) -> Self {
+    pub(super) fn keep(loaded: &Loaded) -> Self {
         match loaded.format {
             Some(ImageFormat::Jpeg) => Fmt::Jpg,
             Some(ImageFormat::WebP) => Fmt::Webp,
@@ -285,18 +288,40 @@ impl Fmt {
     }
 }
 
-fn encode(loaded: &Loaded, image: &DynamicImage, fmt: Fmt, quality: u8) -> Res<Vec<u8>> {
+pub(super) fn encode(loaded: &Loaded, image: &DynamicImage, fmt: Fmt, quality: u8) -> Res<Vec<u8>> {
     let icc = loaded.icc.as_deref();
     match fmt {
         Fmt::Jpg => encode_jpeg_with(image, quality, icc),
         Fmt::Png => encode_png(image, icc),
         Fmt::Webp => encode_webp(image, quality, icc),
+        Fmt::Avif => encode_avif(image, quality),
     }
+}
+
+/// AVIF, written by the `ravif` encoder (all Rust, no system library). Slower than the others.
+fn encode_avif(img: &DynamicImage, quality: u8) -> Res<Vec<u8>> {
+    use image::ImageEncoder;
+    use image::codecs::avif::AvifEncoder;
+    let bad = || Fail::Msg("I could not save this picture as AVIF.".into());
+    if img.width() > 16384 || img.height() > 16384 {
+        return fail("This picture is too large to save as AVIF.");
+    }
+    let mut out = Vec::new();
+    // Speed 1 is the slowest and smallest, 10 the fastest. 7 keeps a photo to a few seconds.
+    let enc = AvifEncoder::new_with_speed_quality(&mut out, 7, quality.clamp(1, 100));
+    if has_real_alpha(img) {
+        let rgba = img.to_rgba8();
+        enc.write_image(rgba.as_raw(), rgba.width(), rgba.height(), image::ExtendedColorType::Rgba8).map_err(|_| bad())?;
+    } else {
+        let rgb = img.to_rgb8();
+        enc.write_image(rgb.as_raw(), rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8).map_err(|_| bad())?;
+    }
+    Ok(out)
 }
 
 /// Run `one` on each input. A file that fails stops a single job; in a batch it is skipped
 /// and counted, unless every file fails.
-fn each(inputs: &[PathBuf], ctx: &Ctx, mut one: impl FnMut(&Path) -> Res<PathBuf>) -> Res<(Vec<PathBuf>, usize)> {
+pub(super) fn each(inputs: &[PathBuf], ctx: &Ctx, mut one: impl FnMut(&Path) -> Res<PathBuf>) -> Res<(Vec<PathBuf>, usize)> {
     let mut outputs = Vec::new();
     let mut last_error = None;
     for (i, path) in inputs.iter().enumerate() {
@@ -322,7 +347,7 @@ fn total(paths: &[PathBuf]) -> u64 {
     paths.iter().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).sum()
 }
 
-fn skipped_note(done: &str, skipped: usize) -> Option<String> {
+pub(super) fn skipped_note(done: &str, skipped: usize) -> Option<String> {
     match skipped {
         0 => None,
         1 => Some(format!("{done}. 1 was skipped")),
@@ -335,7 +360,12 @@ pub fn convert(inputs: &[PathBuf], format: &str, ctx: &Ctx) -> Res<Outcome> {
     let (outputs, skipped) = each(inputs, ctx, |path| {
         let loaded = load_full(path)?;
         ctx.check()?;
-        let bytes = encode(&loaded, &loaded.image, fmt, if fmt == Fmt::Jpg { 90 } else { 100 })?;
+        let quality = match fmt {
+            Fmt::Jpg => 90,
+            Fmt::Avif => 80,
+            _ => 100,
+        };
+        let bytes = encode(&loaded, &loaded.image, fmt, quality)?;
         write_new(&ctx.dir_for(path), &naming::stem(path), fmt.ext(), &bytes)
     })?;
     Ok(Outcome { note: skipped_note(&format!("{} converted", outputs.len()), skipped), outputs, ..Default::default() })
@@ -382,7 +412,7 @@ pub fn shrink(inputs: &[PathBuf], level: &str, ctx: &Ctx) -> Res<Outcome> {
             Fmt::Png if colors == 0 => (encode_png(&loaded.image, loaded.icc.as_deref())?, "png"),
             Fmt::Png => (encode_png_palette(&loaded.image, colors)?, "png"),
             Fmt::Webp => (encode_webp(&loaded.image, jpeg_q, loaded.icc.as_deref())?, "webp"),
-            Fmt::Jpg => (encode_jpeg_with(&loaded.image, jpeg_q, loaded.icc.as_deref())?, "jpg"),
+            Fmt::Jpg | Fmt::Avif => (encode_jpeg_with(&loaded.image, jpeg_q, loaded.icc.as_deref())?, "jpg"),
         };
         if bytes.len() as f64 > size as f64 * 0.97 {
             return fail(format!("{} is already as small as I can make it.", file_name(path)));
