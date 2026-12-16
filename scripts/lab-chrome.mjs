@@ -87,13 +87,15 @@ export async function openLab(base = "http://127.0.0.1:1431") {
     } catch {
       /* already gone */
     }
+    const gone = new Promise((r) => chrome.once("exit", r));
     chrome.kill();
     server.close();
-    await new Promise((r) => setTimeout(r, 500));
+    // Chrome holds its profile for a moment after it is told to go: wait for it, then try a few times.
+    await Promise.race([gone, new Promise((r) => setTimeout(r, 3000))]);
     try {
-      rmSync(profile, { recursive: true, force: true });
+      rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     } catch {
-      /* Chrome may still hold a file for a moment */
+      /* left in the temp folder */
     }
   }
 
