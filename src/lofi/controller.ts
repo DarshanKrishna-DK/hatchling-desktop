@@ -38,6 +38,8 @@ export interface LofiHandle {
   grooving(): boolean;
   /** Open or close the mini player. */
   togglePlayer(): void;
+  /** Open the mini player; with `play`, start the music too if it is not playing. */
+  openPlayer(play?: boolean): void;
   command(cmd: LofiCmd): void;
   /**
    * For Notice what I do: the mood that suits what you are doing now. It is used from the next
@@ -386,6 +388,10 @@ export function startLofi(host: LofiHost): LofiHandle {
   handle = {
     grooving: () => mascot.grooving,
     togglePlayer: () => void invoke("lofi_player", { open: null }).catch(() => {}),
+    openPlayer(andPlay = false) {
+      if (andPlay && engine.status !== "playing") void play();
+      void invoke("lofi_player", { open: true }).catch(() => {});
+    },
     command,
     setActivityMood: setMood,
     state: snapshot,

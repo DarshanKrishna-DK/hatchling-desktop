@@ -486,12 +486,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let update = MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Hatchling", true, None::<&str>)?;
     let lofi_menu = lofi::tray_menu(app)?;
+    // The player itself (moods, next track, volume, Sing along), one click from the tray.
+    let lofi_player = MenuItem::with_id(app, "lofi:open", "Lofi player…", true, None::<&str>)?;
 
     let menu = Menu::with_items(
         app,
         &[
             &change,
             &pick,
+            &lofi_player,
             &lofi_menu,
             &PredefinedMenuItem::separator(app)?,
             &stay,
