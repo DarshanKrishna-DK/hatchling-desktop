@@ -634,6 +634,10 @@ pub fn dev_command(app: &AppHandle, args: &[String]) {
         match a.strip_prefix("--feed-dev=") {
             // As if the shortcut was pressed.
             Some("call") => call(app, false),
+            // Play one of the mascot's moves, such as move:walk.
+            Some(word) if word.starts_with("move:") => {
+                let _ = app.emit_to(PET, "pet:move", &word[5..]);
+            }
             Some(word) => {
                 let _ = app.emit_to(PET, "feed:dev", word);
             }

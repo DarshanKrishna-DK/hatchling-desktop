@@ -82,13 +82,13 @@ async function boxPos() {
 }
 
 function setBoxPos(x: number, y: number) {
-  return win.setPosition(new PhysicalPosition(Math.round(x - off.x * dpr()), Math.round(y - off.y * dpr())));
+  // The same whole-pixel offset as boxPos, so reading a place and setting it back never creeps.
+  return win.setPosition(new PhysicalPosition(Math.round(x) - Math.round(off.x * dpr()), Math.round(y) - Math.round(off.y * dpr())));
 }
 
 const boxSize = () => ({ width: Math.round(BOX.width * dpr()), height: Math.round(BOX.height * dpr()) });
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
-const easeInOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
@@ -308,33 +308,40 @@ async function walkTo(targetX: number, opts: { targetY?: number; endFacing?: num
     await turn(opts.endFacing ?? 0);
     return true;
   }
-  const speed = 75 * f; // physical pixels per second
-  const duration = Math.max(1200, (Math.abs(travel) / speed) * 1000);
-  const facing = Math.sign(travel) * 0.85; // radians: three-quarter view toward the walk
-
   let cancelled = false;
   let raf = 0;
   const me = { cancel: () => (cancelled = true) };
   walking = me;
-  setState("walk");
+  window.clearTimeout(returnTimer);
+  bump(2000);
+  // The engine turns the mascot towards the walk itself: start from facing the front.
+  await turn(0, 200, () => cancelled);
+  const plan = cancelled ? null : el.walkTo(travel / f);
+  if (!plan) {
+    if (!cancelled) await setBoxPos(targetX, pos.y + travelY).catch(() => {});
+    await turn(opts.endFacing ?? 0);
+    if (walking === me) walking = null;
+    return !cancelled;
+  }
   if (opts.whoosh && !calm) sound("whoosh", 0.18);
-  bump(duration + 380 * 2 + 600);
+  bump(plan.duration * 1000 + 380 + 900);
 
-  await turn(facing, 380, () => cancelled);
+  // The window follows the steps the mascot really takes, so its feet do not slide.
+  const dist = Math.abs(travel);
+  const side = Math.sign(travel);
+  const giveUp = performance.now() + plan.duration * 1000 + 1500;
   let pending = false;
   await new Promise<void>((resolve) => {
-    const t0 = performance.now();
     const step = () => {
       if (cancelled) return resolve();
-      const t = Math.min(1, (performance.now() - t0) / duration);
-      const e = easeInOutSine(t);
-      const x = Math.round(pos.x + travel * e);
-      const y = Math.round(pos.y + travelY * e);
+      const walked = Math.min(dist, el.walkDistance * f);
+      const x = Math.round(pos.x + side * walked);
+      const y = Math.round(pos.y + travelY * (walked / dist));
       if (!pending) {
         pending = true;
         void setBoxPos(x, y).finally(() => (pending = false));
       }
-      if (t < 1) raf = requestAnimationFrame(step);
+      if (el.state === "walk" && performance.now() < giveUp) raf = requestAnimationFrame(step);
       else resolve();
     };
     raf = requestAnimationFrame(step);
