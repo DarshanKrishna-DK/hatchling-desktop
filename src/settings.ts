@@ -1,4 +1,4 @@
-/** The settings window: choose the mascot, Watch with me, try moves and see the local hook details. */
+/** The settings window: choose the mascot, Feed me, Watch with me, try moves and see the local hook details. */
 import "get-hatchling/element";
 import "@fontsource-variable/inter";
 import "@fontsource/instrument-serif";
@@ -217,6 +217,147 @@ watchToggle.addEventListener("click", async () => {
 
 $("open-privacy").addEventListener("click", () => void invoke("open_privacy_settings").catch(() => {}));
 
+// ---------- Feed me ----------
+
+const feedBeside = $<HTMLButtonElement>("feed-out-beside");
+const feedFolder = $<HTMLButtonElement>("feed-out-folder");
+const feedKeysToggle = $<HTMLButtonElement>("feed-keys-toggle");
+const feedKeysChange = $<HTMLButtonElement>("feed-keys-change");
+const feedSendTo = $<HTMLButtonElement>("feed-sendto-toggle");
+const feedLaunch = $<HTMLButtonElement>("feed-launch-toggle");
+const feedKeysStatus = $<HTMLParagraphElement>("feed-keys-status");
+const DEFAULT_SHORTCUT = "Ctrl+Alt+H";
+/** True while the next key press becomes the shortcut. */
+let recording = false;
+let feedMessage: { text: string; kind: "info" | "ok" | "error" } | null = null;
+
+/** "Ctrl+Alt+H" as the keys the user sees: Option and Command on a Mac. */
+function keyNames(shortcut: string): string[] {
+  const mac = settings?.feed.platform === "macos";
+  return shortcut.split("+").map((k) => {
+    const key = k.trim();
+    if (/^(ctrl|control)$/i.test(key)) return mac ? "Control" : "Ctrl";
+    if (/^(alt|option)$/i.test(key)) return mac ? "Option" : "Alt";
+    if (/^(cmd|command|super|meta)$/i.test(key)) return mac ? "Command" : "Win";
+    if (/^shift$/i.test(key)) return "Shift";
+    return key.length === 1 ? key.toUpperCase() : key;
+  });
+}
+
+function renderFeed() {
+  const f = settings.feed;
+  const inFolder = f.outDir !== null;
+  feedBeside.setAttribute("aria-checked", String(!inFolder));
+  feedFolder.setAttribute("aria-checked", String(inFolder));
+  $("feed-folder-row").hidden = !inFolder;
+  $("feed-folder").textContent = f.outDir ?? "";
+  $("feed-folder").title = f.outDir ?? "";
+
+  feedKeysToggle.setAttribute("aria-checked", String(f.shortcutOn));
+  const where = f.platform === "macos" ? "Finder" : "Explorer";
+  const names = keyNames(f.shortcut);
+  $("feed-keys-hint").textContent = f.shortcutOn
+    ? `Press ${names.join(" + ")} anywhere. With files selected in ${where}, your mascot eats them. With nothing selected, it comes over and asks what you need.`
+    : `Press it anywhere. With files selected in ${where}, your mascot eats them. With nothing selected, it comes over.`;
+  $("feed-keys-field").hidden = !f.shortcutOn;
+  const keys = $("feed-keys");
+  keys.textContent = "";
+  if (recording) {
+    const wait = document.createElement("span");
+    wait.className = "keys-wait";
+    wait.textContent = "Press the new shortcut";
+    keys.append(wait);
+  } else {
+    for (const name of names) {
+      const k = document.createElement("kbd");
+      k.textContent = name;
+      keys.append(k);
+    }
+  }
+  feedKeysChange.textContent = recording ? "Cancel" : "Change";
+  feedKeysChange.setAttribute("aria-pressed", String(recording));
+  $<HTMLButtonElement>("feed-keys-reset").hidden = recording || f.shortcut === DEFAULT_SHORTCUT;
+  const message = feedMessage ?? (f.shortcutError ? { text: f.shortcutError, kind: "error" as const } : null);
+  feedKeysStatus.textContent = recording ? "Hold Ctrl, Alt or Shift and press a letter or number. Esc cancels." : (message?.text ?? "");
+  feedKeysStatus.dataset.kind = recording ? "info" : (message?.kind ?? "info");
+
+  $("feed-launch-row").hidden = !(f.launchKeySupported && f.shortcutOn);
+  feedLaunch.setAttribute("aria-checked", String(f.launchKey));
+  $("feed-sendto-row").hidden = !f.sendToSupported;
+  feedSendTo.setAttribute("aria-checked", String(f.sendTo));
+  $("feed-mac-note").hidden = !(f.platform === "macos" && f.shortcutOn);
+}
+
+async function setFeed(patch: Record<string, unknown>, busy?: HTMLButtonElement): Promise<boolean> {
+  busy?.setAttribute("aria-busy", "true");
+  try {
+    await invoke("set_feed", { patch });
+    return true;
+  } catch (err) {
+    feedMessage = { text: String(err), kind: "error" };
+    renderFeed();
+    return false;
+  } finally {
+    busy?.removeAttribute("aria-busy");
+  }
+}
+
+feedBeside.addEventListener("click", () => void setFeed({ outDir: null }));
+feedFolder.addEventListener("click", () => {
+  // Choosing a folder is the switch: nothing changes if the dialog is closed.
+  if (settings.feed.outDir === null) void invoke("feed_pick_folder");
+});
+$("feed-pick").addEventListener("click", () => void invoke("feed_pick_folder"));
+
+feedKeysToggle.addEventListener("click", () => {
+  feedMessage = null;
+  recording = false;
+  void setFeed({ shortcutOn: !settings.feed.shortcutOn }, feedKeysToggle);
+});
+feedKeysChange.addEventListener("click", () => {
+  recording = !recording;
+  feedMessage = null;
+  renderFeed();
+});
+$("feed-keys-reset").addEventListener("click", async () => {
+  feedMessage = null;
+  if (await setFeed({ shortcut: DEFAULT_SHORTCUT })) feedMessage = { text: "Back to the usual shortcut.", kind: "ok" };
+  renderFeed();
+});
+feedSendTo.addEventListener("click", () => void setFeed({ sendTo: !settings.feed.sendTo }, feedSendTo));
+feedLaunch.addEventListener("click", () => void setFeed({ launchKey: !settings.feed.launchKey }, feedLaunch));
+
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!recording) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      recording = false;
+      return renderFeed();
+    }
+    if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) return; // still holding modifiers down
+    const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean) as string[];
+    // A letter, a digit or a function key, by where it sits on the keyboard.
+    const key = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : /^Digit\d$/.test(e.code) ? e.code.slice(5) : /^F\d{1,2}$/.test(e.code) ? e.code : null;
+    const strong = mods.some((m) => m !== "Shift");
+    if (!key || (!strong && !/^F\d/.test(key))) {
+      feedMessage = { text: "Use Ctrl or Alt with a letter or a number, so it does not get in the way of typing.", kind: "error" };
+      recording = false;
+      return renderFeed();
+    }
+    recording = false;
+    feedMessage = null;
+    const shortcut = [...mods, key].join("+");
+    void setFeed({ shortcut, shortcutOn: true }).then((ok) => {
+      if (ok) feedMessage = { text: "Saved.", kind: "ok" };
+      renderFeed();
+    });
+  },
+  true,
+);
+
 // ---------- Local hook ----------
 
 function renderHook() {
@@ -283,6 +424,7 @@ function apply(s: Settings) {
   if (mascotChanged && !previewId) showInPreview(s.mascotId);
   renderHook();
   renderWatch();
+  renderFeed();
 }
 
 preview.addEventListener("hatchling:ready", () => {

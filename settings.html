@@ -47,6 +47,68 @@
         <p class="note">Mascots on the Free plan show the Hatchling mark and badge, just as they do on the web. <button type="button" class="link" data-href="https://get-hatchling.com/pricing">See plans</button></p>
       </section>
 
+      <section class="card feed" id="feed-card" aria-labelledby="feed-title">
+        <div class="card-head">
+          <h2 id="feed-title">Feed me</h2>
+          <p class="pill"><span class="pill-label">Runs on this computer</span></p>
+        </div>
+        <p class="body">Drop files or a folder on your mascot. It eats them and shows what it can do with them: merge, split or shrink PDFs, convert, resize or shrink pictures, read the text in a picture, zip a folder and more. Pick one and it hands back the result, ready to drag into any app.</p>
+
+        <div class="field">
+          <span class="label" id="feed-out-label">Where results go</span>
+          <div class="seg" role="radiogroup" aria-labelledby="feed-out-label">
+            <button type="button" class="seg-item" id="feed-out-beside" role="radio" aria-checked="true">Next to the file</button>
+            <button type="button" class="seg-item" id="feed-out-folder" role="radio" aria-checked="false">In one folder</button>
+          </div>
+          <div class="folder-row" id="feed-folder-row" hidden>
+            <code class="mono folder-path" id="feed-folder"></code>
+            <button type="button" class="btn small" id="feed-pick">Change</button>
+          </div>
+          <p class="note tight">Your files are never changed. A result gets a new name, so nothing is replaced.</p>
+        </div>
+
+        <div class="switch-row">
+          <div class="switch-copy">
+            <span class="switch-label" id="feed-keys-label">Call your mascot with a shortcut</span>
+            <span class="switch-hint" id="feed-keys-hint">Press it anywhere. Your mascot comes over.</span>
+          </div>
+          <button type="button" class="switch" id="feed-keys-toggle" role="switch" aria-checked="false" aria-labelledby="feed-keys-label" aria-describedby="feed-keys-hint">
+            <span class="knob" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="field keys-field" id="feed-keys-field">
+          <span class="label">Shortcut</span>
+          <div class="keys-row">
+            <span class="keys" id="feed-keys" aria-live="polite"></span>
+            <button type="button" class="btn small" id="feed-keys-change" aria-pressed="false">Change</button>
+            <button type="button" class="btn small quiet" id="feed-keys-reset">Reset</button>
+          </div>
+          <p class="status one" id="feed-keys-status" role="status"></p>
+        </div>
+
+        <div class="switch-row" id="feed-launch-row" hidden>
+          <div class="switch-copy">
+            <span class="switch-label" id="feed-launch-label">Start Hatchling with the same key</span>
+            <span class="switch-hint" id="feed-launch-hint">Works when Hatchling is closed. Windows keeps the key on the Start menu entry.</span>
+          </div>
+          <button type="button" class="switch" id="feed-launch-toggle" role="switch" aria-checked="false" aria-labelledby="feed-launch-label" aria-describedby="feed-launch-hint">
+            <span class="knob" aria-hidden="true"></span>
+          </button>
+        </div>
+
+        <div class="switch-row" id="feed-sendto-row" hidden>
+          <div class="switch-copy">
+            <span class="switch-label" id="feed-sendto-label">Add Hatchling to Send to</span>
+            <span class="switch-hint" id="feed-sendto-hint">Right click files in Explorer, choose Send to, then Hatchling.</span>
+          </div>
+          <button type="button" class="switch" id="feed-sendto-toggle" role="switch" aria-checked="false" aria-labelledby="feed-sendto-label" aria-describedby="feed-sendto-hint">
+            <span class="knob" aria-hidden="true"></span>
+          </button>
+        </div>
+        <p class="privacy"><span class="privacy-mark" aria-hidden="true"></span>Everything is done on this computer. No file is sent anywhere.</p>
+        <p class="note" id="feed-mac-note" hidden>The first time you use the shortcut, macOS asks whether Hatchling Desktop may control Finder. It needs that to see which files you selected. The shortcut works while Hatchling is open. To open it from the keyboard, use Spotlight, or make a shortcut in the Shortcuts app that opens Hatchling Desktop and give it a key.</p>
+      </section>
+
       <section class="card watch" id="watch-card" aria-labelledby="watch-title" data-state="off">
         <div class="card-head">
           <h2 id="watch-title">Watch with me</h2>
