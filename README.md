@@ -94,7 +94,7 @@ Click your mascot and its actions open around it. Ctrl + Alt + H with nothing se
 The circle and the cards it opens stay open while you work in other apps; nothing closes by itself. Click your mascot again to close everything at once: it then goes back to its place. A card's own close button closes only that card, and Esc closes the card in front. While something is open, your mascot stays put: it does not walk, nap or wander off.
 
 - Up to 6 actions sit around the mascot. To start with these are **Stay here**, **Pick files**, **Paste**, **Play music**, **Make** and **Dance**.
-- The dots open a list of everything else: Pick folder, Workbench, Wave, Nap, Walk, Watch with me, Wander, Change mascot, Settings and Hide.
+- The dots open a list of everything else: Pick folder, Remind me, Focus, Today, Workbench, Wave, Nap, Walk, Watch with me, Wander, Switch mascot, Settings and Hide.
 - In the settings window, under **Actions circle**, choose which actions are pinned and their order (drag a row, or use the up and down arrow keys). **Put my most used actions first** sorts the pinned ones by how often you use them. The count stays on this computer and is never sent anywhere.
 
 **Make** creates small things from a few words, with no file needed:
@@ -106,6 +106,28 @@ The circle and the cards it opens stay open while you work in other apps; nothin
 | Colour pick | Point at any colour on the screen and hold still. You get its HEX, RGB and HSL values; HEX is copied. It reads the one dot under the cursor and nothing else |
 
 Made files go to Downloads or the folder you picked for results. When results go next to the file, they go to `Documents\Hatchling`, as there is no file to put them next to.
+
+### Reminders
+
+Pick **Remind me** in the circle. Type what to remember, then pick when: **In 10 minutes**, **In 1 hour**, **This evening 6 PM**, **Tomorrow 9 AM**, or any day and time in the pickers (type a time like `6:30 pm` or pick one from the list). It can repeat every day, on weekdays or every week.
+
+When it is time, your mascot comes out (and wakes up if it was napping), jumps, plays a soft chime if sound is on, and shows the reminder. Snooze it for 5 minutes, 15 minutes or 1 hour, or click **Done**. The card stays until you answer it. If your mascot is hidden, Windows or macOS also shows a notification.
+
+Reminders are kept on this computer only. They survive a restart. A reminder that came due while the app was closed shows the next time it starts, marked as missed. See, change and delete your reminders in the settings window under **Reminders**, or from the tray menu.
+
+### Focus
+
+Pick **Focus** in the circle and choose 25 or 50 minutes, or type your own. Your mascot sits calmly with a focused face: no walks, no waves, no naps. A small ring beside it fills up as the time goes (turn it off in the settings window under **Focus and today**). Open **Focus** again to pause, skip or stop.
+
+When the time is up your mascot cheers and suggests a 5 minute break. The end of the break is told gently. Your focus minutes and sessions are counted on this computer only.
+
+### Today
+
+Pick **Today** in the circle to see your day: focus minutes and sessions, reminders done, files fed, music played and your top music mood. Each evening at 6 PM your mascot shows it by itself. Change the time or turn it off in the settings window under **Focus and today**. Only counts are kept, never file names or window titles, and they stay on this computer.
+
+### Switch mascot
+
+Pick **Switch mascot** behind the dots in the circle. Gundu comes first, then the mascots saved on your account, each with its picture. Pick one and your mascot hatches into the new one. When you pick the mascot for Desktop on get-hatchling.com, the app switches to it the next time it checks your account. A mascot you pick in the app stays until you pick another one on the site.
 
 ### Feed me
 
