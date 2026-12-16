@@ -393,8 +393,20 @@ export function initFeed(host: FeedHost) {
   // ---------- The face and the eyes ----------
 
   function face(name: string) {
-    host.stage()?.mascot?.setExpression?.(name);
+    const m = host.stage()?.mascot;
+    m?.setExpression?.(name);
+    // The engine leaves a face it faded out (at the end of a move's cross-fade) at nothing; set
+    // straight back without a fade, that face showed no mouth. Put its parts back to full.
+    // (Fixed for good in get-hatchling's face.ts; this keeps older engines right.)
+    const f = (m as unknown as { face?: FaceParts } | undefined)?.face;
+    if (f && !f.trans && f.current) for (const mat of f.current.fade ?? []) mat.opacity = mat.userData?.baseOpacity ?? mat.opacity;
     host.bump(900);
+  }
+
+  /** The bits of the engine's face that `face` puts right (not part of its typed API). */
+  interface FaceParts {
+    trans: unknown;
+    current?: { fade?: { opacity: number; userData?: { baseOpacity?: number } }[] };
   }
 
   /** Look at a point given from the middle of the mascot, in pixels; null looks ahead again. */
@@ -840,6 +852,7 @@ export function initFeed(host: FeedHost) {
 
   /** Hop so that `need` (from the middle of the mascot) fits on the screen. */
   async function makeRoom(need: { l: number; t: number; r: number; b: number }) {
+    if (returning) await returning;
     const mon = await currentMonitor().catch(() => null);
     if (!mon) return;
     const f = mon.scaleFactor;
@@ -892,6 +905,7 @@ export function initFeed(host: FeedHost) {
   /** The shortcut was pressed somewhere else on the screen: go there. */
   async function hopToCursor() {
     try {
+      if (returning) await returning;
       const [cur, mon, box] = await Promise.all([cursorPosition(), currentMonitor(), host.boxPos()]);
       const f = mon?.scaleFactor ?? 1;
       const m = middle();
@@ -907,13 +921,24 @@ export function initFeed(host: FeedHost) {
     }
   }
 
+  /** The hop home that is under way. A new visit waits for it, or it would take a spot in mid air for home. */
+  let returning: Promise<void> | null = null;
+
   async function goHome() {
     const back = home;
     home = null;
     if (!back) return;
-    const now = await host.boxPos();
-    if (Math.abs(now.x - back.x) + Math.abs(now.y - back.y) < 3) return;
-    await hopTo(back.x, back.y);
+    const trip = (async () => {
+      const now = await host.boxPos();
+      if (Math.abs(now.x - back.x) + Math.abs(now.y - back.y) < 3) return;
+      await hopTo(back.x, back.y);
+    })();
+    returning = trip;
+    try {
+      await trip;
+    } finally {
+      if (returning === trip) returning = null;
+    }
   }
 
   // ---------- The fan ----------
@@ -1865,7 +1890,10 @@ export function initFeed(host: FeedHost) {
     closeCard(true);
     hideNote();
     showHalo(0);
+    // Hidden in the middle of a visit: be back where it stood when it shows again.
+    const back = home;
     home = null;
+    if (back) void host.setBoxPos(back.x, back.y).catch(() => {});
     void setStage("box");
     active = false;
     host.end();

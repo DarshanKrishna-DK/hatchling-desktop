@@ -969,9 +969,10 @@ function applySettings(s: Settings, first = false) {
   wander = s.wander;
   if (s.home) homeSpot = { x: s.home[0], y: s.home[1] };
   if (stayOn) {
-    // Stay here means here: where it stands now is home.
+    // Stay here means here: where it stands now is home. Not while its circle or a file is
+    // open, though: then it has stepped aside to make room, and it goes back home afterwards.
     walking?.cancel();
-    if (!first) void boxPos().then(setHome);
+    if (!first && !feeding) void boxPos().then(setHome);
   }
   sfx.setMuted(!s.sound);
   if (first || s.mascotId !== currentId) showMascot(s.mascotId);
@@ -1029,6 +1030,10 @@ const feed = initFeed({
     setState(restState());
     bump(1200);
     scheduleLife();
+    // A visit always ends at home. If something cut the hop back short, finish the trip now.
+    void boxPos().then((p) => {
+      if (homeSpot && !feeding && !walking && Math.hypot(p.x - homeSpot.x, p.y - homeSpot.y) > 12 * dpr()) void goHome(true);
+    });
     // Catch up with the video: only the last word matters, apart from a start before it.
     const held = heldWatch;
     heldWatch = [];

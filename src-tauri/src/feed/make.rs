@@ -236,10 +236,13 @@ pub fn pick_colour(ctx: &Ctx) -> Res<Outcome> {
         last = now;
         let t = start.elapsed().as_secs_f32();
         ctx.tick((t / WAIT).min(0.99), &format!("#{r:02x}{g:02x}{b:02x}"))?;
-        // Rested on a spot after moving there (or never moved at all for a while): that is it.
+        // Rested on a spot after moving there: that is it. Never moved: the user went away.
         let rest = still.elapsed().as_secs_f32();
-        if (moved && rest >= 1.3) || (!moved && t >= 3.0) || t >= WAIT {
+        if moved && (rest >= 1.3 || t >= WAIT) {
             return Ok(colour_card(r, g, b));
+        }
+        if !moved && t >= WAIT {
+            return fail("I did not see the pointer move. Ask again, then point at a colour and hold still.");
         }
     }
 }
