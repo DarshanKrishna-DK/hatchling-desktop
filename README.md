@@ -10,7 +10,9 @@
 
 Hatchling Desktop puts a small 3D mascot in the bottom right corner of your screen. It idles quietly, looks around now and then, winks, takes a short walk along the edge, naps when you step away for 10 minutes and wakes up when your mouse comes near. Click it and it celebrates. Drag it anywhere and it remembers where you left it.
 
-It starts with **Gundu**, the Hatchling house mascot, and works offline. If you made your own mascot on [get-hatchling.com](https://get-hatchling.com), paste its id and it moves in.
+It starts with **Gundu**, the Hatchling house mascot. If you made your own mascots on [get-hatchling.com](https://get-hatchling.com), pick one in the settings and it moves in.
+
+Hatchling Desktop comes with **Hatchling Lifetime**. The first time it starts it asks you to sign in with your Hatchling account (see [Signing in](#signing-in)). After that it works offline for up to 7 days at a time.
 
 ## Install
 
@@ -182,10 +184,26 @@ The player closes when you click somewhere else or press Escape. Space plays and
 ### Using your own mascot
 
 1. Make and save a mascot on [get-hatchling.com](https://get-hatchling.com).
-2. Copy its id (or the embed snippet, or any link that contains the id).
-3. In Hatchling Desktop, open **Change mascot…**, paste it, wait for the preview, then click **Use this mascot**.
+2. In Hatchling Desktop, open **Change mascot…**. The mascots saved on your account are listed under **Your mascots**. Click one and it is on your desktop. Click **Gundu** to go back.
+
+You can also paste a mascot id (or the embed snippet, or any link that contains the id), wait for the preview, then click **Use this mascot**.
 
 Your mascot loads from the same public address the web embed uses, so it follows the same plan rules: mascots on the Free plan show the Hatchling mark and the "Made with Hatchling" badge, exactly as they do on a website. If you are offline, the app shows the last copy it saw (with the mark) and tries again later.
+
+### Signing in
+
+Hatchling Desktop is part of Hatchling Lifetime, so it needs to know who you are.
+
+1. Start the app and click **Continue in your browser**. Your browser opens get-hatchling.com.
+2. If the browser is not signed in yet, sign in right on that page, with Google or with email. Then the page shows who is signed in and what the app gets (your name, your plan and your saved mascots). Click **Allow Hatchling Desktop to use your account**. For another account, click **Use another account** first. The app never sees your password.
+3. Come back to the app. It says **Checking your licence…** for a moment. On Lifetime your mascot appears. On another plan the app says **Hatchling Desktop comes with Hatchling Lifetime.** with **Get Lifetime**, **Use another account** and **Sign out**, and it opens by itself soon after you get Lifetime.
+
+What to know:
+
+- **Where the sign-in is kept.** In the system's keychain (Credential Manager on Windows, Keychain on macOS). Not in the settings file, and not in the web view.
+- **Offline.** The app asks get-hatchling.com for your plan when it starts and every few hours. Without a connection it keeps working for 7 days after the last answer, then asks you to connect.
+- **Signing out.** Click the tray icon, then **Sign out**. To sign a computer out from somewhere else, open **Dashboard > Desktop** on get-hatchling.com and click **Sign out** next to it. You can be signed in on 5 computers at once.
+- **What is sent.** The name of your computer (shown in that list so you can tell devices apart), and the sign-in tokens. Nothing about your files, your screen or what you do.
 
 ## Local hook (for Claude Code, scripts and other tools)
 
@@ -235,7 +253,9 @@ Add this to `~/.claude/settings.json` to have your mascot think while Claude wor
 ## How it works
 
 - **Tauri 2** (Rust with the system web view: WebView2 on Windows, WKWebView on macOS). The installer is a few MB, not a bundled browser.
-- **Rendering** uses the published [`get-hatchling`](https://www.npmjs.com/package/get-hatchling) package: its `<hatchling-mascot>` web component and 3D engine are bundled into the app, so nothing loads from a CDN. The only network call is to `https://get-hatchling.com/api/public/mascots/<id>` when you choose your own mascot.
+- **Rendering** uses the published [`get-hatchling`](https://www.npmjs.com/package/get-hatchling) package: its `<hatchling-mascot>` web component and 3D engine are bundled into the app, so nothing loads from a CDN. The network calls are to get-hatchling.com only: `/api/public/mascots/<id>` when you choose your own mascot, and `/api/desktop/token` and `/api/desktop/me` for signing in and for your plan.
+- **Signing in** is done in Rust (`src-tauri/src/access.rs`): a loopback sign-in in the browser with PKCE, the session in the system's keychain, and an answer about the plan that the site signs (Ed25519) and the app checks with a built-in public key, for this session and this request only. While nobody on Lifetime is signed in, the mascot's window stays hidden and the app refuses every command a page could send.
+- **Clicks go through the empty part of the window** (`src-tauri/src/hit.rs`, `src/hit.ts`): the page reads which pixels of the frame are the mascot, and the app lets the mouse through everywhere else, so only the mascot itself and its badge can be clicked, dragged or hovered.
 - **Low CPU when idle.** The 3D view runs at full frame rate only while something moves (a move, a walk, the pointer over the mascot). The rest of the time it steps at a low frame rate, slower still while asleep, and it stops completely when hidden or when motion is reduced.
 - **The window** is transparent, frameless and always on top. On macOS, transparency uses `macOSPrivateApi`, which is allowed for apps outside the Mac App Store.
 - **Updates** use the Tauri updater. Every update is checked against our own signing key (minisign) before it installs. This is separate from Apple and Microsoft signing and works without them.
