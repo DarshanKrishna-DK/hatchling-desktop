@@ -68,14 +68,20 @@ windows = { version = "0.62", features = [
   "Globalization",
   "Graphics_Imaging",
   "Media_Control",
+  "Media_MediaProperties",
   "Media_Ocr",
+  "Media_Transcoding",
   "Storage",
   "Storage_Streams",
   "UI",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_Media_Audio",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
   "Win32_Media_KernelStreaming",
+  "Win32_Media_MediaFoundation",
   "Win32_Media_Multimedia",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
@@ -87,6 +93,9 @@ windows = { version = "0.62", features = [
   "Win32_UI_Shell_Common",
   "Win32_UI_WindowsAndMessaging",
 ] }
+
+# Feed me on Windows: progress from the system transcoder (the handler type lives here).
+windows-future = "0.3"
 
 # Watch with me on macOS: Now Playing through the mediaremote-adapter (works on macOS 15.4 and
 # later), and system audio through ScreenCaptureKit.

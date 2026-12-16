@@ -11,12 +11,14 @@
 //! next to the input (or in the folder chosen in settings) and never overwrite anything, and
 //! nothing leaves the computer.
 
+pub mod bench;
 pub mod folder;
 pub mod hash;
 pub mod images;
 pub mod info;
 pub mod jobs;
 pub mod markdown;
+pub mod media;
 pub mod meta;
 pub mod naming;
 pub mod native;
@@ -486,6 +488,33 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
     } else if all(Kind::Markdown) && one {
         out.push(action("md.pdf", "To PDF", "Lay it out as a PDF", "pdf", vec![]));
         out.push(action("md.html", "To HTML", "Save as a web page", "code", vec![]));
+    } else if all(Kind::Video) && one && media::available() {
+        let trim = || {
+            vec![
+                OptSpec::Text { id: "start", label: "Start", placeholder: "0:00", hint: "Where to start, such as 0:05. Empty for the beginning", secret: false, optional: true },
+                OptSpec::Text { id: "end", label: "End", placeholder: "0:30", hint: "Where to stop, such as 1:30. Empty for the end", secret: false, optional: true },
+            ]
+        };
+        out.push(action("vid.shrink", "Shrink", "Make the file smaller", "shrink", vec![choice("level", "How small", "small", &[("small", "Small"), ("smaller", "Smallest")])]));
+        out.push(action("vid.mp4", "To MP4", "Save as an MP4 that plays anywhere", "video", vec![]));
+        out.push(action("vid.trim", "Trim", "Keep one part of it", "trim", trim()));
+        out.push(action("vid.gif", "To GIF", "Make a GIF of the first seconds", "gif", vec![choice("size", "No bigger than", "10", &[("5", "5 MB"), ("10", "10 MB"), ("25", "25 MB")])]));
+        out.push(action("vid.audio", "Get sound", "Save the sound on its own", "audio", vec![choice("format", "Save as", "m4a", &[("mp3", "MP3"), ("m4a", "M4A"), ("wav", "WAV")])]));
+        out.push(action("vid.grid", "Frames", "Nine frames on one picture", "grid", vec![]));
+        out.push(action("vid.info", "Details", "Length, size, picture and sound", "stats", vec![]));
+    } else if all(Kind::Audio) && one && media::available() {
+        out.push(action("aud.convert", "Convert", "Save as another kind of sound file", "convert", vec![choice("format", "Save as", "mp3", &[("mp3", "MP3"), ("m4a", "M4A"), ("wav", "WAV"), ("flac", "FLAC")])]));
+        out.push(action(
+            "aud.trim",
+            "Trim",
+            "Keep one part of it",
+            "trim",
+            vec![
+                OptSpec::Text { id: "start", label: "Start", placeholder: "0:00", hint: "Where to start, such as 0:05. Empty for the beginning", secret: false, optional: true },
+                OptSpec::Text { id: "end", label: "End", placeholder: "0:30", hint: "Where to stop, such as 1:30. Empty for the end", secret: false, optional: true },
+            ],
+        ));
+        out.push(action("aud.info", "Details", "Length, size and kind of sound", "stats", vec![]));
     } else if all(Kind::Folder) && one {
         out.push(action("folder.zip", "Zip it", "Pack the folder into one zip file", "zip", vec![]));
         out.push(action("folder.space", "Space used", "See the biggest things inside", "space", vec![]));
@@ -569,6 +598,15 @@ pub fn run(action: &str, inputs: &[PathBuf], options: &Value, ctx: &Ctx) -> Res<
         "json.format" => tables::json_format(&inputs[0], ctx),
         "json.check" => tables::json_check(&inputs[0], ctx),
         "json.csv" => tables::json_to_csv(&inputs[0], ctx),
+        "vid.shrink" => media::shrink_video(&inputs[0], opt(options, "level", "small"), ctx),
+        "vid.mp4" => media::to_mp4(&inputs[0], ctx),
+        "vid.trim" => media::trim_video(&inputs[0], opt(options, "start", ""), opt(options, "end", ""), ctx),
+        "vid.gif" => media::to_gif(&inputs[0], opt(options, "size", "10"), ctx),
+        "vid.audio" => media::to_audio(&inputs[0], opt(options, "format", "m4a"), ctx),
+        "vid.grid" => media::frame_sheet(&inputs[0], ctx),
+        "vid.info" | "aud.info" => media::info_card(&inputs[0], ctx),
+        "aud.convert" => media::to_audio(&inputs[0], opt(options, "format", "mp3"), ctx),
+        "aud.trim" => media::trim_audio(&inputs[0], opt(options, "start", ""), opt(options, "end", ""), ctx),
         "md.pdf" => markdown::to_pdf(&inputs[0], ctx),
         "md.html" => markdown::to_html(&inputs[0], ctx),
         "any.info" => info::card(&inputs[0], ctx),

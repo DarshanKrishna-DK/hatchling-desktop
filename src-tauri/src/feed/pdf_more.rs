@@ -676,6 +676,19 @@ mod tests {
         let csv = dir.join("people.csv");
         std::fs::write(&csv, "name,age,city\nAda,36,London\nGrace,45,New York\nLin,29,Taipei\n").unwrap();
         run_now("csv.xlsx", &[csv], json!({})).unwrap();
+        #[cfg(windows)]
+        {
+            let avi = dir.join("clip.avi");
+            super::super::media::tests::write_avi(&avi, 320, 240, 10, 40, true);
+            for (action, options) in [("vid.mp4", json!({})), ("vid.gif", json!({ "size": "5" })), ("vid.grid", json!({})), ("vid.trim", json!({ "start": "1", "end": "3" })), ("vid.audio", json!({ "format": "mp3" }))] {
+                run_now(action, &[avi.clone()], options).unwrap();
+            }
+            let wav = dir.join("tone.wav");
+            super::super::media::tests::write_wav(&wav, 4.0, 440.0);
+            for format in ["m4a", "flac"] {
+                run_now("aud.convert", &[wav.clone()], json!({ "format": format })).unwrap();
+            }
+        }
     }
 
     #[test]

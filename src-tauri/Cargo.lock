@@ -2014,6 +2014,7 @@ dependencies = [
  "tiny_http",
  "ttf-parser",
  "windows 0.62.2",
+ "windows-future",
  "zip",
 ]
 
