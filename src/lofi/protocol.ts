@@ -3,7 +3,10 @@
  * saved choices; the mini player, the settings window and the tray send commands
  * (`lofi:cmd`, to the mascot window) and listen for the state (`lofi:state`, to everyone).
  */
-import { MOODS, type Mood } from "./tracks";
+import { isRepeatMode, type RepeatMode } from "./queue";
+import { MOODS, TRACKS, tracksInMood, type Mood, type TrackRecipe } from "./tracks";
+
+export { isRepeatMode, type RepeatMode };
 
 /** Which tracks play: one mood, everything, or only the ones you liked. */
 export type MoodChoice = Mood | "all" | "liked";
@@ -27,10 +30,14 @@ export interface LofiPrefs {
   /** Let Notice what I do pick the mood. */
   follow: boolean;
   shuffle: boolean;
+  /** What happens when a track or the list ends: stop, start the list again, or play the track again. */
+  repeat: RepeatMode;
   /** Ids of liked tracks. */
   likes: string[];
   /** The last track played. */
   last: string | null;
+  /** How far into it you were, in seconds, so the next Play carries on from there. */
+  position: number;
   /** Dance to music from other players and show their song in the mini player. */
   others: boolean;
 }
@@ -42,8 +49,10 @@ export const DEFAULT_PREFS: LofiPrefs = {
   mood: "all",
   follow: false,
   shuffle: false,
+  repeat: "all",
   likes: [],
   last: null,
+  position: 0,
   others: true,
 };
 
@@ -53,6 +62,8 @@ export interface TrackInfo {
   mood: Mood;
   key: string;
   tempo: number;
+  /** Its length in seconds. */
+  seconds: number;
 }
 
 /** What another player (Spotify, a browser tab) is playing, from the system media controls. */
@@ -67,7 +78,10 @@ export interface NowPlaying {
 
 export interface LofiState {
   status: "stopped" | "playing" | "paused";
+  /** The track that is on, or the one that is ready for Play. */
   track: TrackInfo | null;
+  /** The mood the queue is drawn from now (the chosen one, or the one Notice what I do picked). */
+  mood: MoodChoice;
   /** Seconds into the track when this state was sent, and the track's length. */
   elapsed: number;
   total: number;
@@ -88,6 +102,9 @@ export type LofiCmd =
   | { type: "toggle" }
   | { type: "next" }
   | { type: "prev" }
+  /** Jump to `position` seconds into the track. */
+  | { type: "seek"; position: number }
+  | { type: "repeat"; mode: RepeatMode }
   | { type: "stop" }
   | { type: "mood"; mood: MoodChoice }
   | { type: "volume"; value: number }
@@ -110,6 +127,15 @@ export const isMoodChoice = (v: unknown): v is MoodChoice =>
 
 export const MOOD_LABEL = (m: MoodChoice): string => (m === "all" ? "All moods" : m === "liked" ? "Liked" : m);
 
+/** The tracks a mood choice plays, in their own order. Liked falls back to everything while nothing is liked. */
+export function tracksFor(mood: MoodChoice, likes: readonly string[]): readonly TrackRecipe[] {
+  if (mood === "liked") {
+    const liked = TRACKS.filter((t) => likes.includes(t.id));
+    return liked.length ? liked : TRACKS;
+  }
+  return mood === "all" ? TRACKS : tracksInMood(mood);
+}
+
 /**
  * The mood that suits an activity, for Notice what I do. Unknown activities keep the mood as it is.
  */
@@ -122,6 +148,7 @@ export function moodForActivity(activity: string): Mood | null {
     case "designing":
       return "Chill";
     case "reading":
+      return "Classical";
     case "browsing":
       return "Sunny";
     case "long focus":
@@ -134,6 +161,9 @@ export function moodForActivity(activity: string): Mood | null {
       return "Sleepy";
     case "break":
       return "Happy";
+    case "gaming":
+    case "workout":
+      return "Energy";
     default:
       return null;
   }

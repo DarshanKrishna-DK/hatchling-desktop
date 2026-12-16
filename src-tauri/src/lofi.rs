@@ -20,10 +20,10 @@ use tauri_plugin_dialog::DialogExt;
 pub const PLAYER: &str = "lofi";
 const PET: &str = "main";
 const CMD: &str = "lofi:cmd";
-const MOODS: [&str; 8] = ["Focus", "Chill", "Rainy", "Sunny", "Sleepy", "Late night", "Happy", "Deep work"];
+const MOODS: [&str; 11] = ["Focus", "Deep work", "Chill", "Rainy", "Sunny", "Happy", "Late night", "Sleepy", "Energy", "Classical", "Synthwave"];
 /// Size of the mini player window in logical pixels (the card inside leaves room for its shadow).
 const PLAYER_W: f64 = 372.0;
-const PLAYER_H: f64 = 330.0;
+const PLAYER_H: f64 = 520.0;
 /// How far the player overlaps the mascot window, so the two read as one thing.
 const OVERLAP: f64 = 30.0;
 const POLL: Duration = Duration::from_secs(2);
@@ -194,7 +194,7 @@ fn place_player(app: &AppHandle, player: &WebviewWindow) -> &'static str {
 pub fn lofi_place(app: AppHandle, height: Option<f64>) -> &'static str {
     let Some(w) = app.get_webview_window(PLAYER) else { return "above" };
     if let Some(h) = height.filter(|h| h.is_finite()) {
-        let h = h.clamp(120.0, 560.0);
+        let h = h.clamp(120.0, 680.0);
         *app.state::<State>().height.lock().unwrap() = h;
         let _ = w.set_size(LogicalSize::new(PLAYER_W, h));
     }
