@@ -10,7 +10,7 @@ export const CIRCLE_NAMES: Record<string, string> = {
   files: "Pick files",
   folder: "Pick folder",
   paste: "Paste",
-  lofi: "Play lofi",
+  lofi: "Play music",
   make: "Make",
   workbench: "Workbench",
   wave: "Wave",

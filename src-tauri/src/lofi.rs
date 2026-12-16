@@ -1,4 +1,4 @@
-//! Lofi with your mascot, the parts that live outside the web view: the tray menu, the mini
+//! Music with your mascot, the parts that live outside the web view: the tray menu, the mini
 //! player window that opens around the mascot, saving a track as an audio file, and other
 //! players (their song name, and play, pause and next through the system media controls).
 //!
@@ -66,7 +66,7 @@ pub fn tray_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
     Submenu::with_id_and_items(
         app,
         "lofi",
-        "Lofi",
+        "Music",
         true,
         &[
             &item("lofi:play".into(), "Play")?,
@@ -130,7 +130,7 @@ pub fn open_player(app: &AppHandle, open: Option<bool>) {
         return;
     }
     let built = WebviewWindowBuilder::new(app, PLAYER, WebviewUrl::App("lofi.html".into()))
-        .title("Hatchling lofi")
+        .title("Hatchling music")
         .inner_size(PLAYER_W, PLAYER_H)
         .resizable(false)
         .maximizable(false)
@@ -219,7 +219,7 @@ fn safe_file_name(name: &str) -> String {
     let cleaned = cleaned.trim_matches('.').trim();
     let mut out: String = cleaned.chars().take(80).collect();
     if out.is_empty() {
-        out = "Hatchling lofi".into();
+        out = "Hatchling music".into();
     }
     if !out.to_lowercase().ends_with(".wav") {
         out.push_str(".wav");
@@ -560,9 +560,9 @@ mod tests {
 
     #[test]
     fn file_names_are_made_safe() {
-        assert_eq!(safe_file_name("Desk lamp (Hatchling lofi).wav"), "Desk lamp (Hatchling lofi).wav");
+        assert_eq!(safe_file_name("Desk lamp (Hatchling).wav"), "Desk lamp (Hatchling).wav");
         assert_eq!(safe_file_name("Two a.m. toast"), "Two a.m. toast.wav");
         assert_eq!(safe_file_name("a/b\\c:d*e?"), "a b c d e.wav");
-        assert_eq!(safe_file_name("..."), "Hatchling lofi.wav");
+        assert_eq!(safe_file_name("..."), "Hatchling music.wav");
     }
 }
