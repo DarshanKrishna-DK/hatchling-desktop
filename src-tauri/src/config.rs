@@ -52,6 +52,14 @@ pub struct Config {
     pub feed_shortcut: String,
     /// Feed me: the same shortcut also starts the app when it is not running (Windows).
     pub feed_launch_key: bool,
+    /// Focus coach: the small progress ring beside the mascot shows.
+    pub focus_ring: bool,
+    /// The daily summary comes up by itself at `summary_at` (local time, "18:00").
+    pub summary_on: bool,
+    pub summary_at: String,
+    /// The last mascot the website asked for ("Use on Desktop"). Switched to once; after that
+    /// the user's own pick in the app wins until the website asks for another.
+    pub desktop_mascot_applied: Option<String>,
 }
 
 /// Control (Ctrl) + Alt (Option) + H, the same keys on Windows and macOS.
@@ -60,7 +68,7 @@ pub const DEFAULT_FEED_SHORTCUT: &str = "Ctrl+Alt+H";
 /// The actions pinned around the mascot until the user picks their own.
 pub const DEFAULT_CIRCLE: [&str; 6] = ["stay", "files", "paste", "lofi", "make", "dance"];
 /// Every action the circle knows, pinned or in the list behind the "..." button.
-pub const CIRCLE_ACTIONS: [&str; 16] = ["stay", "files", "folder", "paste", "lofi", "make", "workbench", "wave", "dance", "nap", "walk", "watch", "wander", "mascot", "settings", "hide"];
+pub const CIRCLE_ACTIONS: [&str; 19] = ["stay", "files", "folder", "paste", "lofi", "make", "remind", "focus", "summary", "workbench", "wave", "dance", "nap", "walk", "watch", "wander", "mascot", "settings", "hide"];
 
 impl Default for Config {
     fn default() -> Self {
@@ -85,6 +93,10 @@ impl Default for Config {
             feed_shortcut_on: true,
             feed_shortcut: DEFAULT_FEED_SHORTCUT.into(),
             feed_launch_key: true,
+            focus_ring: true,
+            summary_on: true,
+            summary_at: "18:00".into(),
+            desktop_mascot_applied: None,
         }
     }
 }
@@ -102,6 +114,9 @@ impl Config {
             if !is_mascot_id(id) {
                 cfg.mascot_id = None;
             }
+        }
+        if crate::clock::parse_time(&cfg.summary_at).is_none() {
+            cfg.summary_at = "18:00".into();
         }
         cfg
     }
@@ -168,6 +183,8 @@ mod tests {
         assert!(cfg.feed_out_dir.is_none(), "results go next to the file by default");
         assert_eq!(cfg.feed_shortcut, DEFAULT_FEED_SHORTCUT);
         assert_eq!(cfg.hook_token.len(), 64);
+        assert!(cfg.summary_on && cfg.summary_at == "18:00", "the summary comes at 6 PM by default");
+        assert!(cfg.focus_ring);
         cfg.save(&path).unwrap();
         let again = Config::load(&path);
         assert_eq!(again.hook_token, cfg.hook_token);

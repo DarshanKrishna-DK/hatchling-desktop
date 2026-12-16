@@ -1,6 +1,6 @@
 [package]
 name = "hatchling-desktop"
-version = "0.3.2"
+version = "0.4.0"
 description = "Hatchling Desktop: your Hatchling mascot at the edge of your screen"
 authors = ["Hatchling"]
 edition = "2024"
@@ -63,6 +63,8 @@ subsetter = "0.2"
 gif = "0.14"
 time = { version = "0.3", features = ["local-offset"] }
 tauri-plugin-dialog = "2"
+# Reminders: a system notification as a backup when the mascot is hidden.
+tauri-plugin-notification = "2"
 # Feed me, every common format: spreadsheets (calamine, MIT), XML (quick-xml, MIT), TAR and
 # GZ (tar, flate2: MIT OR Apache-2.0), YAML (serde_yaml_ng, MIT) and 7z (sevenz-rust2, Apache-2.0).
 calamine = "0.40"

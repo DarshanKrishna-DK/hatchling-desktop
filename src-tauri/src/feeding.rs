@@ -223,8 +223,10 @@ fn apply_stage(app: &AppHandle, stage: Stage, parts: Vec<[f64; 4]>) -> (f64, f64
 
 /// Look at what was dropped and say what can be done with it.
 #[tauri::command(async)]
-pub fn feed_inspect(paths: Vec<String>) -> feed::Inspection {
+pub fn feed_inspect(app: AppHandle, paths: Vec<String>) -> feed::Inspection {
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    // For today's summary: how many, never which.
+    crate::planner::count(&app, crate::daily::Count::FilesFed(paths.len() as u32));
     feed::inspect(&paths)
 }
 

@@ -2,16 +2,21 @@
 //! lives at the edge of the screen, with a tray (menu bar) icon for everything else.
 
 mod access;
+mod clock;
 mod config;
+mod daily;
 #[cfg(windows)]
 mod droptarget;
 mod feed;
 mod feeding;
+mod focus;
 mod hit;
 mod hook;
 mod workbench;
 mod idle;
 mod lofi;
+mod planner;
+mod reminders;
 mod watch;
 
 use config::Config;
@@ -77,6 +82,8 @@ struct AppState {
     pending_update: Mutex<Option<Update>>,
     updating: AtomicBool,
     watch: Arc<watch::Shared>,
+    /// The part of the settings window to show when it opens ("reminders").
+    settings_section: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -142,6 +149,11 @@ struct Settings {
     brand: bool,
     /// The tag is hidden: the account may, and the switch is on.
     hide_tag: bool,
+    /// Focus coach: the small progress ring beside the mascot shows.
+    focus_ring: bool,
+    /// The daily summary comes up by itself at `summary_at` ("18:00").
+    summary_on: bool,
+    summary_at: String,
 }
 
 fn settings_of(app: &AppHandle) -> Settings {
@@ -168,6 +180,9 @@ fn settings_of(app: &AppHandle) -> Settings {
         brand: access::brand(app),
         // The switch in config.json does nothing by itself: the signed entitlement must allow it.
         hide_tag: cfg.hide_tag && access::brand(app),
+        focus_ring: cfg.focus_ring,
+        summary_on: cfg.summary_on,
+        summary_at: cfg.summary_at.clone(),
     }
 }
 
@@ -201,6 +216,26 @@ fn set_mascot(app: AppHandle, id: Option<String>) -> Result<(), String> {
     let _ = app.emit_to(PET, "pet:mascot", json!({ "mascotId": id }));
     broadcast_settings(&app);
     Ok(())
+}
+
+/// The website asked for a mascot ("Use on Desktop", the `desktopMascotId` of `/api/desktop/me`).
+/// It is switched to once. The user's own pick in the app wins after that, until the website
+/// asks for a different one.
+pub(crate) fn site_mascot(app: &AppHandle, field: Option<&serde_json::Value>) {
+    let st = state(app);
+    let id = {
+        let mut cfg = st.cfg.lock().unwrap();
+        let Some(id) = access::site_pick(field, cfg.desktop_mascot_applied.as_deref()) else { return };
+        cfg.desktop_mascot_applied = Some(id.clone());
+        let switch = cfg.mascot_id.as_deref() != Some(id.as_str());
+        cfg.mascot_id = Some(id.clone());
+        switch.then_some(id)
+    };
+    st.save();
+    if let Some(id) = id {
+        let _ = app.emit_to(PET, "pet:mascot", json!({ "mascotId": id }));
+        broadcast_settings(app);
+    }
 }
 
 /// Open a Hatchling page in the default browser. Only get-hatchling.com links are allowed.
@@ -486,11 +521,20 @@ fn show_pet(app: &AppHandle) {
 
 // ---------- Settings window ----------
 
-fn open_settings(app: &AppHandle) {
+pub(crate) fn open_settings(app: &AppHandle) {
+    open_settings_at(app, None);
+}
+
+/// Open the settings window, at one of its parts ("reminders") if asked.
+pub(crate) fn open_settings_at(app: &AppHandle, section: Option<&str>) {
+    *state(app).settings_section.lock().unwrap() = section.map(str::to_string);
     if let Some(w) = app.get_webview_window(SETTINGS) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        if let Some(s) = section {
+            let _ = app.emit_to(SETTINGS, "settings:section", s);
+        }
         return;
     }
     let built = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
@@ -513,6 +557,12 @@ fn open_settings(app: &AppHandle) {
             }
         });
     }
+}
+
+/// The part of the settings window to show, asked once by the page when it starts.
+#[tauri::command]
+fn settings_section(app: AppHandle) -> Option<String> {
+    state(&app).settings_section.lock().unwrap().take()
 }
 
 // ---------- Tray ----------
@@ -550,6 +600,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let lofi_menu = lofi::tray_menu(app)?;
     // The player itself (moods, next track, volume, Sing along), one click from the tray.
     let lofi_player = MenuItem::with_id(app, "lofi:open", "Music player…", true, None::<&str>)?;
+    let reminders_menu = planner::tray_menu(app)?;
 
     let menu = Menu::with_items(
         app,
@@ -561,6 +612,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &pick,
             &lofi_player,
             &lofi_menu,
+            &reminders_menu,
             &PredefinedMenuItem::separator(app)?,
             &stay,
             &watch,
@@ -674,7 +726,7 @@ fn on_menu(app: &AppHandle, id: &str) {
             app.exit(0);
         }
         other => {
-            if lofi::on_menu(app, other) {
+            if lofi::on_menu(app, other) || planner::on_menu(app, other) {
                 return;
             }
             if let Some(m) = other.strip_prefix("move:") {
@@ -916,6 +968,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(gated(tauri::generate_handler![
             access::access_state,
             access::access_sign_in,
@@ -924,6 +977,7 @@ pub fn run() {
             access::access_switch,
             access::access_recheck,
             access::access_mascots,
+            access::access_saved,
             hit::set_hit_mask,
             hit::drag_started,
             set_hide_tag,
@@ -971,7 +1025,21 @@ pub fn run() {
             lofi::lofi_write_wav,
             lofi::media_watch,
             lofi::media_control,
-            lofi::lofi_player_open
+            lofi::lofi_player_open,
+            settings_section,
+            planner::reminders_list,
+            planner::reminder_add,
+            planner::reminder_update,
+            planner::reminder_delete,
+            planner::reminder_snooze,
+            planner::reminder_done,
+            planner::reminder_seen,
+            planner::reminders_pending,
+            planner::focus_state,
+            planner::focus_do,
+            planner::summary_today,
+            planner::daily_music,
+            planner::set_planner
         ]))
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -995,6 +1063,7 @@ pub fn run() {
                 pending_update: Mutex::new(None),
                 updating: AtomicBool::new(false),
                 watch: watch_shared.clone(),
+                settings_section: Mutex::new(None),
             });
 
             let handle = app.handle().clone();
@@ -1011,9 +1080,11 @@ pub fn run() {
                 access::show_gate(&handle);
             }
             lofi::setup(&handle);
+            planner::setup(&handle);
             build_tray(&handle)?;
             hit::spawn(&handle);
             access::spawn(&handle);
+            planner::spawn(&handle);
             start_hook(&handle);
             spawn_presence(&handle);
             spawn_cursor(&handle);

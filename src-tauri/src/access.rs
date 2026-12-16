@@ -377,6 +377,9 @@ pub struct AccessState {
     net: Mutex<()>,
     last_ok: Mutex<Option<Instant>>,
     last_try: Mutex<Option<Instant>>,
+    /// The mascots saved on the account, from the last answer (with pictures, once a page asked
+    /// for them). For the mascot switcher, which must open at once.
+    saved: Mutex<Vec<SavedMascot>>,
 }
 
 fn access(app: &AppHandle) -> tauri::State<'_, AccessState> {
@@ -442,9 +445,41 @@ fn status_of(gate: &Gate, phase: Phase) -> &'static str {
     }
 }
 
+/// The only commands a page may call while the gate is closed: what the sign-in window needs.
+/// Every other command, the app's own and any added later, is refused until the gate opens.
+pub const OPEN_WHILE_SIGNED_OUT: [&str; 7] = ["access_state", "access_sign_in", "access_cancel", "access_sign_out", "access_switch", "access_recheck", "open_link"];
+
 /// Which commands a page may call. Open: all of them. Closed: only what the sign-in window needs.
 pub fn allows(open: bool, command: &str) -> bool {
-    open || matches!(command, "access_state" | "access_sign_in" | "access_cancel" | "access_sign_out" | "access_switch" | "access_recheck" | "open_link")
+    open || OPEN_WHILE_SIGNED_OUT.contains(&command)
+}
+
+/// The mascot the website asks the app to show (`desktopMascotId`, set with "Use on Desktop"),
+/// when it is one to switch to: a mascot id, not null, and not the one switched to last time.
+/// The field may be missing, as older sites do not send it.
+pub fn site_pick(field: Option<&Value>, last_applied: Option<&str>) -> Option<String> {
+    let id = field?.as_str()?.trim().to_lowercase();
+    (crate::config::is_mascot_id(&id) && last_applied != Some(id.as_str())).then_some(id)
+}
+
+/// The saved mascots in an answer of the site. Pictures only when they were asked for; a list
+/// without them keeps the pictures already known.
+fn read_saved(list: &[Value], known: &[SavedMascot]) -> Vec<SavedMascot> {
+    list.iter()
+        .filter_map(|m| {
+            let id = m.get("id")?.as_str()?.to_lowercase();
+            crate::config::is_mascot_id(&id).then(|| {
+                let thumbnail = m
+                    .get("thumbnail")
+                    .and_then(Value::as_str)
+                    .filter(|t| t.starts_with("data:image/") && t.len() < 400_000)
+                    .map(str::to_string)
+                    .or_else(|| known.iter().find(|k| k.id == id).and_then(|k| k.thumbnail.clone()));
+                SavedMascot { name: m.get("name").and_then(Value::as_str).unwrap_or("Mascot").chars().take(60).collect(), id, thumbnail }
+            })
+        })
+        .take(100)
+        .collect()
 }
 
 // ---------- The sign-in window ----------
@@ -574,6 +609,8 @@ fn check(app: &AppHandle, thumbs: bool) -> Result<Vec<Value>, NetError> {
     *a.last_try.lock().unwrap() = Some(Instant::now());
     let Some(mut s) = a.session.lock().unwrap().clone() else { return Err(NetError::Ended) };
     let key = public_key();
+    // The mascot the website asks for, if the answer says one.
+    let mut site: Option<Value> = None;
 
     let refresh = |app: &AppHandle, s: &mut Session| -> Result<(), NetError> {
         let t = token_request(format!("grant_type=refresh_token&refresh_token={}", s.refresh))?;
@@ -602,6 +639,7 @@ fn check(app: &AppHandle, thumbs: bool) -> Result<Vec<Value>, NetError> {
                     accept(&mut s, token, &nonce, &key, now()).map_err(|_| NetError::Unreachable)?;
                     keep(app, &s).map_err(|_| NetError::Unreachable)?;
                     let mascots = r.body.get("mascots").and_then(Value::as_array).cloned().unwrap_or_default();
+                    site = r.body.get("desktopMascotId").cloned();
                     return Ok(mascots);
                 }
                 401 if round == 0 => refresh(app, &mut s)?,
@@ -613,7 +651,16 @@ fn check(app: &AppHandle, thumbs: bool) -> Result<Vec<Value>, NetError> {
     })();
 
     match &outcome {
-        Ok(_) => *a.last_ok.lock().unwrap() = Some(Instant::now()),
+        Ok(list) => {
+            *a.last_ok.lock().unwrap() = Some(Instant::now());
+            let mut saved = a.saved.lock().unwrap();
+            *saved = read_saved(list, &saved);
+            drop(saved);
+            // Only on Lifetime: the mascot is the app's, and the app is open only on Lifetime.
+            if matches!(decide(Some(&s), &key, now()), Gate::Open { .. }) {
+                crate::site_mascot(app, site.as_ref());
+            }
+        }
         Err(NetError::Ended) => forget(app),
         Err(NetError::Unreachable) => {}
     }
@@ -846,8 +893,8 @@ pub fn access_recheck(app: AppHandle) {
     std::thread::spawn(move || check_and_apply(&app, Duration::ZERO));
 }
 
-/// A saved mascot of the account, for the settings window.
-#[derive(Serialize)]
+/// A saved mascot of the account, for the settings window and the mascot switcher.
+#[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct SavedMascot {
     id: String,
     name: String,
@@ -860,19 +907,14 @@ pub async fn access_mascots(app: AppHandle) -> Result<Vec<SavedMascot>, String> 
     let app2 = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || check(&app2, true)).await.map_err(|e| e.to_string())?;
     apply(&app);
-    let list = result.map_err(|_| "Could not reach get-hatchling.com. Check your connection and try again.".to_string())?;
-    Ok(list
-        .iter()
-        .filter_map(|m| {
-            let id = m.get("id")?.as_str()?.to_lowercase();
-            crate::config::is_mascot_id(&id).then(|| SavedMascot {
-                id,
-                name: m.get("name").and_then(Value::as_str).unwrap_or("Mascot").chars().take(60).collect(),
-                thumbnail: m.get("thumbnail").and_then(Value::as_str).filter(|t| t.starts_with("data:image/") && t.len() < 400_000).map(str::to_string),
-            })
-        })
-        .take(100)
-        .collect())
+    result.map_err(|_| "Could not reach get-hatchling.com. Check your connection and try again.".to_string())?;
+    Ok(access(&app).saved.lock().unwrap().clone())
+}
+
+/// The saved mascots as last heard from the site, at once and without asking it again.
+#[tauri::command]
+pub fn access_saved(app: AppHandle) -> Vec<SavedMascot> {
+    access(&app).saved.lock().unwrap().clone()
 }
 
 // ---------- Start ----------
@@ -893,6 +935,7 @@ pub fn init(app: &AppHandle) {
         net: Mutex::new(()),
         last_ok: Mutex::new(None),
         last_try: Mutex::new(None),
+        saved: Mutex::new(Vec::new()),
     });
 }
 
@@ -1215,6 +1258,68 @@ mod tests {
         for cmd in ["access_state", "access_sign_in", "access_cancel", "access_sign_out", "access_switch", "access_recheck", "open_link"] {
             assert!(allows(false, cmd), "{cmd}");
         }
+    }
+
+    #[test]
+    fn reminders_focus_the_summary_and_the_switcher_are_refused_while_signed_out() {
+        let new = [
+            "reminders_list",
+            "reminder_add",
+            "reminder_update",
+            "reminder_delete",
+            "reminder_snooze",
+            "reminder_done",
+            "reminder_seen",
+            "reminders_pending",
+            "focus_state",
+            "focus_do",
+            "summary_today",
+            "daily_music",
+            "set_planner",
+            "settings_section",
+            "access_saved",
+        ];
+        for cmd in new {
+            assert!(!allows(false, cmd), "{cmd} must be refused while signed out");
+            assert!(allows(true, cmd), "{cmd} works on Lifetime");
+            assert!(!OPEN_WHILE_SIGNED_OUT.contains(&cmd));
+        }
+        // And lib.rs registers each of them, so none is left out of the list above by mistake.
+        let lib = include_str!("lib.rs");
+        let list = lib.split("generate_handler![").nth(1).and_then(|rest| rest.split(']').next()).expect("the command list");
+        let registered: Vec<&str> = list.split(|c: char| c == ',' || c.is_whitespace()).filter(|w| !w.is_empty()).map(|w| w.rsplit("::").next().unwrap()).collect();
+        for cmd in new {
+            assert!(registered.contains(&cmd), "{cmd} is registered");
+        }
+    }
+
+    #[test]
+    fn the_website_mascot_is_switched_to_once() {
+        let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        let other = "1f8fad5b-d9cb-469f-a165-70867728950e";
+        let v = |s: &str| Value::String(s.into());
+        // Missing, null, or not an id: nothing happens.
+        assert_eq!(site_pick(None, None), None);
+        assert_eq!(site_pick(Some(&Value::Null), None), None);
+        assert_eq!(site_pick(Some(&v("not an id")), None), None);
+        assert_eq!(site_pick(Some(&serde_json::json!(42)), None), None);
+        // New: switch. The same again: nothing, so the user's own pick in the app wins.
+        assert_eq!(site_pick(Some(&v(id)), None).as_deref(), Some(id));
+        assert_eq!(site_pick(Some(&v(id)), Some(id)), None);
+        assert_eq!(site_pick(Some(&v(&id.to_uppercase())), Some(id)), None, "the same id in capitals is the same");
+        // The website asks for another one: switch again.
+        assert_eq!(site_pick(Some(&v(other)), Some(id)).as_deref(), Some(other));
+    }
+
+    #[test]
+    fn saved_mascots_keep_their_pictures_between_answers() {
+        let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        let with = serde_json::json!([{ "id": id, "name": "Pip", "thumbnail": "data:image/png;base64,AAAA" }]);
+        let first = read_saved(with.as_array().unwrap(), &[]);
+        assert_eq!(first[0].thumbnail.as_deref(), Some("data:image/png;base64,AAAA"));
+        let without = serde_json::json!([{ "id": id, "name": "Pip" }, { "id": "bad", "name": "X" }]);
+        let second = read_saved(without.as_array().unwrap(), &first);
+        assert_eq!(second, first, "the picture stays; a bad id is left out");
     }
 
     #[test]
