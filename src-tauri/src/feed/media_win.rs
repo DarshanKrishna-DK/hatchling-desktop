@@ -48,15 +48,29 @@ impl Drop for Running {
 }
 
 /// Keep one handle on the graphics card for as long as the app runs. The system media parts
-/// open and close the card for every file; on some drivers (Intel) the driver unloads and
-/// loads itself each time and then falls over when the app closes. Holding one handle keeps
-/// the driver loaded once, which is how every app that draws with the card behaves.
+/// open and close the card for every file; on some drivers (Intel) the driver unloads and loads
+/// itself each time and then falls over when the app closes. Holding one handle keeps the
+/// driver loaded once, which is how every app that draws with the card behaves.
+///
+/// Not on Windows' own Basic Render Driver (computers without a graphics card, such as build
+/// servers): it never unloads like that, and a handle on it still open at exit crashed the
+/// process (STATUS_INVALID_PARAMETER) once a PDF had been drawn.
 unsafe fn hold_graphics() {
     use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
     use windows::Win32::Graphics::Direct3D11::{D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device};
+    use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+    use windows::core::Interface;
+    /// The PCI vendor id of Microsoft's software adapters (Basic Render Driver, WARP).
+    const MICROSOFT: u32 = 0x1414;
     let mut device: Option<ID3D11Device> = None;
     // SAFETY: a plain call; a computer with no card gives an error and nothing is held.
     let _ = unsafe { D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, windows::Win32::Foundation::HMODULE::default(), D3D11_CREATE_DEVICE_FLAG(0), None, D3D11_SDK_VERSION, Some(&mut device), None, None) };
+    let Some(device) = device else { return };
+    // SAFETY: plain queries on the device just made.
+    let vendor = unsafe { device.cast::<IDXGIDevice>().and_then(|d| d.GetAdapter()).and_then(|a| a.GetDesc()).map(|d| d.VendorId).ok() };
+    if vendor == Some(MICROSOFT) {
+        return; // released here, while everything is still loaded
+    }
     std::mem::forget(device);
 }
 
