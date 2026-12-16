@@ -252,9 +252,14 @@ function buildList(s: LofiState) {
   listed = tracksFor(s.mood, s.prefs.likes);
   const minutes = Math.round(listed.reduce((sum, t) => sum + lengthOf(t), 0) / 60);
   $("queue-name").textContent = MOOD_LABEL(s.mood);
+  $("queue-count").textContent = none ? "" : `${listed.length} ${listed.length === 1 ? "track" : "tracks"} · ${minutes} min`;
   $("queue-about").textContent = none
     ? "No liked tracks yet. Tap a heart to keep a track here."
-    : `${s.mood === "all" ? "Every mood" : s.mood === "liked" ? "The tracks you gave a heart" : MOOD_SPECS[s.mood].about} · ${listed.length} ${listed.length === 1 ? "track" : "tracks"}, ${minutes} min`;
+    : s.mood === "all"
+      ? "Every mood, one after the other"
+      : s.mood === "liked"
+        ? "The tracks you gave a heart"
+        : MOOD_SPECS[s.mood].about;
   rows.replaceChildren(
     ...listed.map((t, i) => {
       const li = document.createElement("li");
