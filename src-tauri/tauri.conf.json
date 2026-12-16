@@ -33,7 +33,7 @@
         "focus": false,
         "visibleOnAllWorkspaces": true,
         "acceptFirstMouse": true,
-        "dragDropEnabled": false,
+        "dragDropEnabled": true,
         "backgroundThrottling": "disabled",
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }

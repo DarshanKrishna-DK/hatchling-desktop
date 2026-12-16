@@ -17,6 +17,7 @@ pub fn dimensions(path: &Path) -> Option<(u32, u32)> {
 }
 
 /// What kind of picture the file really is.
+#[cfg(test)]
 pub fn format_of(path: &Path) -> Option<ImageFormat> {
     ImageReader::open(path).ok()?.with_guessed_format().ok()?.format()
 }

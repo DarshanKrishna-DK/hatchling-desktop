@@ -3,6 +3,7 @@
 
 mod config;
 mod feed;
+mod feeding;
 mod hook;
 mod idle;
 mod watch;
@@ -17,7 +18,7 @@ use std::time::{Duration, Instant};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
+    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_opener::OpenerExt;
@@ -119,6 +120,7 @@ struct Settings {
     hook_token: String,
     version: String,
     config_path: String,
+    feed: feeding::FeedSettings,
 }
 
 fn settings_of(app: &AppHandle) -> Settings {
@@ -134,6 +136,7 @@ fn settings_of(app: &AppHandle) -> Settings {
         hook_token: st.token.lock().map(|t| t.clone()).unwrap_or_default(),
         version: app.package_info().version.to_string(),
         config_path: st.path.display().to_string(),
+        feed: feeding::settings_of(app),
     }
 }
 
@@ -251,22 +254,22 @@ fn send_move(app: &AppHandle, name: &str) {
 
 // ---------- Window placement ----------
 
+// Positions here are the corner of the mascot's box, which is not always the corner of the
+// window (see feeding.rs).
+
 /// Bottom right of the primary screen's work area, so the mascot sits on the taskbar or Dock edge.
-fn corner_position(win: &WebviewWindow) -> Option<PhysicalPosition<i32>> {
+fn corner_position(win: &WebviewWindow) -> Option<(i32, i32)> {
     let mon = win.primary_monitor().ok().flatten().or_else(|| win.current_monitor().ok().flatten())?;
     let wa = mon.work_area();
-    let size = win.outer_size().ok()?;
+    let (w, h) = feeding::box_size(win);
     let margin = (16.0 * mon.scale_factor()) as i32;
-    Some(PhysicalPosition::new(
-        wa.position.x + wa.size.width as i32 - size.width as i32 - margin,
-        wa.position.y + wa.size.height as i32 - size.height as i32,
-    ))
+    Some((wa.position.x + wa.size.width as i32 - w - margin, wa.position.y + wa.size.height as i32 - h))
 }
 
-/// A saved position is used only if the window's centre is still on some screen.
+/// A saved position is used only if the mascot's centre is still on some screen.
 fn position_on_screen(win: &WebviewWindow, (x, y): (i32, i32)) -> bool {
-    let Ok(size) = win.outer_size() else { return false };
-    let (cx, cy) = (x + size.width as i32 / 2, y + size.height as i32 / 2);
+    let (w, h) = feeding::box_size(win);
+    let (cx, cy) = (x + w / 2, y + h / 2);
     win.available_monitors().unwrap_or_default().iter().any(|m| {
         let wa = m.work_area();
         cx >= wa.position.x
@@ -280,11 +283,11 @@ fn place_pet(app: &AppHandle, force_corner: bool) {
     let Some(win) = pet(app) else { return };
     let saved = state(app).cfg.lock().unwrap().position;
     let pos = match saved {
-        Some(p) if !force_corner && position_on_screen(&win, p) => Some(PhysicalPosition::new(p.0, p.1)),
+        Some(p) if !force_corner && position_on_screen(&win, p) => Some(p),
         _ => corner_position(&win),
     };
     if let Some(pos) = pos {
-        let _ = win.set_position(pos);
+        feeding::set_box_position(app, &win, pos);
     }
 }
 
@@ -585,11 +588,10 @@ fn spawn_presence(app: &AppHandle) {
             let Some(win) = pet(&app) else { continue };
             let idle = idle::idle_seconds().map(|s| s >= SLEEP_AFTER_SECS).unwrap_or(false);
             let (mut near, mut moved) = (false, false);
-            if let (Ok(c), Ok(p), Ok(s), Ok(f)) =
-                (app.cursor_position(), win.outer_position(), win.outer_size(), win.scale_factor())
-            {
-                let (left, top) = (p.x as f64, p.y as f64);
-                let (right, bottom) = (left + s.width as f64, top + s.height as f64);
+            if let (Ok(c), Some(p), Ok(f)) = (app.cursor_position(), feeding::box_position(&app, &win), win.scale_factor()) {
+                let s = feeding::box_size(&win);
+                let (left, top) = (p.0 as f64, p.1 as f64);
+                let (right, bottom) = (left + s.0 as f64, top + s.1 as f64);
                 let dx = (left - c.x).max(0.0).max(c.x - right);
                 let dy = (top - c.y).max(0.0).max(c.y - bottom);
                 near = (dx * dx + dy * dy).sqrt() <= NEAR_PX * f;
@@ -653,15 +655,27 @@ pub fn run() {
     tauri::Builder::default()
         // Must be first: a second launch shows the running mascot instead of starting another.
         // `--settings` (on the first or a second launch) opens the settings window.
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        // Files named on the command line (Send to on Windows) are fed to the mascot.
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             show_pet(app);
             if args.iter().any(|a| a == "--settings") {
                 open_settings(app);
             }
+            let files = feeding::files_from_args(&args, Some(&cwd));
+            if !files.is_empty() {
+                feeding::feed_files(app, files, "sendto");
+            } else if !args.iter().skip(1).any(|a| a.starts_with("--")) {
+                // Started again with nothing to open: the Start menu, or the shortcut key that
+                // Windows keeps on the Start menu entry. The mascot comes when it is called.
+                feeding::call(app, true);
+            }
+            feeding::dev_command(app, &args);
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             get_settings,
             set_mascot,
@@ -670,7 +684,18 @@ pub fn run() {
             play_move,
             set_watch,
             get_watch_status,
-            open_privacy_settings
+            open_privacy_settings,
+            feeding::feed_inspect,
+            feeding::feed_run,
+            feeding::feed_cancel,
+            feeding::feed_reveal,
+            feeding::feed_copy,
+            feeding::feed_drag_out,
+            feeding::feed_stage,
+            feeding::feed_ready,
+            feeding::set_feed,
+            feeding::feed_pick_folder,
+            feeding::feed_call_action
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -697,6 +722,8 @@ pub fn run() {
             });
 
             let handle = app.handle().clone();
+            app.manage(feeding::FeedState::new(&handle));
+            feeding::init_window(&handle);
             place_pet(&handle, false);
             if let Some(win) = pet(&handle) {
                 let _ = win.show();
@@ -705,6 +732,11 @@ pub fn run() {
             start_hook(&handle);
             spawn_presence(&handle);
             spawn_update_checks(&handle);
+            // A shortcut that is taken is shown in the settings window; the app still starts.
+            let _ = feeding::apply_shortcut(&handle);
+            feeding::spawn_drag_watch(&handle);
+            let args: Vec<String> = std::env::args().collect();
+            feeding::feed_files(&handle, feeding::files_from_args(&args, None), "launch");
             let watch_app = handle.clone();
             watch::spawn(watch_shared, move |out| match out {
                 watch::Out::Pet(v) => {
@@ -726,11 +758,17 @@ pub fn run() {
             let app = window.app_handle();
             match event {
                 WindowEvent::Moved(p) => {
-                    if let Some(st) = app.try_state::<AppState>() {
+                    if let (Some(st), Some(win)) = (app.try_state::<AppState>(), pet(app)) {
                         if let Ok(mut cfg) = st.cfg.lock() {
-                            cfg.position = Some((p.x, p.y));
+                            cfg.position = Some(feeding::window_to_box(app, &win, *p));
                         }
                         save_soon(app);
+                    }
+                }
+                // Another screen, another scale: cut the window to shape again.
+                WindowEvent::ScaleFactorChanged { .. } => {
+                    if let Some(win) = pet(app) {
+                        feeding::shape_window(app, &win);
                     }
                 }
                 // Alt+F4 or Cmd+W on the mascot hides it for an hour, so the tray never sits there with no mascot.

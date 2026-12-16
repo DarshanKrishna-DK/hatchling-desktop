@@ -45,6 +45,7 @@ md-5 = "0.11"
 arboard = { version = "3.7", default-features = false }
 drag = "2.2"
 tauri-plugin-global-shortcut = "2"
+tauri-plugin-dialog = "2"
 
 # Watch with me on Windows: media controls (playing or paused, title, app) and WASAPI loopback audio.
 # Feed me on Windows: OCR (Media_Ocr), drawing PDF pages (Data_Pdf), the Explorer selection

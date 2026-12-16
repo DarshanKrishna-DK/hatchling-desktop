@@ -154,6 +154,7 @@ impl Jobs {
     }
 
     /// Jobs waiting or running.
+    #[cfg(test)]
     pub fn active(&self) -> usize {
         self.0.cancels.lock().unwrap().len()
     }

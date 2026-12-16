@@ -208,6 +208,22 @@ pub fn drag_in_progress() -> bool {
     }
 }
 
+/// Files on the clipboard (copied in the file manager), if any.
+pub fn clipboard_files() -> Vec<PathBuf> {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        arboard::Clipboard::new().ok().and_then(|mut c| c.get().file_list().ok()).unwrap_or_default()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Vec::new()
+    }
+}
+
+pub fn copy_text(text: &str) -> bool {
+    arboard::Clipboard::new().and_then(|mut c| c.set_text(text.to_string())).is_ok()
+}
+
 // ---------- Send to (Windows) ----------
 
 pub fn send_to_supported() -> bool {
@@ -236,6 +252,58 @@ pub fn set_send_to(on: bool) -> Result<(), String> {
     {
         let _ = on;
         Err("Send to is a Windows feature.".into())
+    }
+}
+
+/// "Ctrl+Alt+H" as the word a Windows shortcut file stores: the key in the low byte and the
+/// modifiers in the high one. `None` for keys a shortcut file cannot hold (the Windows key) or
+/// that Explorer would not listen for (no Ctrl or Alt, unless it is a function key).
+pub fn hotkey_word(keys: &str) -> Option<u16> {
+    let (mut mods, mut key, mut function) = (0u16, None, false);
+    for part in keys.split('+') {
+        let part = part.trim().to_ascii_lowercase();
+        match part.as_str() {
+            "shift" => mods |= 0x01,
+            "ctrl" | "control" => mods |= 0x02,
+            "alt" | "option" => mods |= 0x04,
+            k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => key = Some(k.as_bytes()[0].to_ascii_uppercase() as u16),
+            k => {
+                let n = k.strip_prefix('f')?.parse::<u16>().ok().filter(|n| (1..=24).contains(n))?;
+                key = Some(0x70 + n - 1);
+                function = true;
+            }
+        }
+    }
+    let key = key?;
+    (function || mods & 0x06 != 0).then_some((mods << 8) | key)
+}
+
+/// True where the system can start the app with a key (the Start menu shortcut on Windows).
+/// Never in debug builds, so a development copy does not write to the Start menu.
+pub fn launch_key_supported() -> bool {
+    cfg!(windows) && !cfg!(debug_assertions)
+}
+
+/// Give the Start menu shortcut this key, so Windows starts the app when it is pressed, or
+/// take the key away with `None`.
+pub fn set_launch_key(keys: Option<&str>) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let Some(link) = win::start_menu_link() else { return Err("I could not find the Start menu.".into()) };
+        match keys {
+            None if !link.exists() => Ok(()),
+            None => win::set_link_hotkey(&link, None, 0),
+            Some(keys) => {
+                let word = hotkey_word(keys).ok_or("Windows cannot start an app with that key. Use Ctrl or Alt with a letter or a number.")?;
+                let exe = std::env::current_exe().map_err(|_| "I could not find where the app is installed.")?;
+                win::set_link_hotkey(&link, Some(&exe), word)
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = keys;
+        Ok(())
     }
 }
 
@@ -465,34 +533,98 @@ mod win {
         Ok(())
     }
 
+    // ----- The key on the Start menu shortcut -----
+
+    /// Where the installer puts the app's Start menu shortcut (for this user).
+    pub fn start_menu_link() -> Option<PathBuf> {
+        use windows::Win32::UI::Shell::FOLDERID_Programs;
+        // SAFETY: the returned string is freed after it is copied.
+        unsafe {
+            let p = SHGetKnownFolderPath(&FOLDERID_Programs, KF_FLAG_DEFAULT, None).ok()?;
+            let dir = PathBuf::from(p.to_string().ok()?);
+            CoTaskMemFree(Some(p.0 as _));
+            Some(dir.join("Hatchling Desktop.lnk"))
+        }
+    }
+
+    /// Set the key on a shortcut file (0 clears it). A missing file is made, pointing at `exe`.
+    pub fn set_link_hotkey(link: &Path, exe: Option<&Path>, word: u16) -> Result<(), String> {
+        use windows::Win32::System::Com::STGM_READWRITE;
+        use windows::Win32::UI::Shell::{SHCNE_UPDATEITEM, SHCNF_PATHW, SHChangeNotify};
+        let fail = |_| "I could not set the key on the Start menu shortcut.".to_string();
+        let link_w = HSTRING::from(link.as_os_str());
+        // SAFETY: COM calls with valid, nul terminated strings that outlive the calls.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_ALL).map_err(fail)?;
+            let file: IPersistFile = shell.cast().map_err(fail)?;
+            if link.exists() {
+                file.Load(&link_w, STGM_READWRITE).map_err(fail)?;
+                if shell.GetHotkey().unwrap_or(0) == word {
+                    return Ok(());
+                }
+            } else {
+                let exe = exe.ok_or_else(|| fail(windows::core::Error::empty()))?;
+                let exe_w = HSTRING::from(exe.as_os_str());
+                shell.SetPath(&exe_w).map_err(fail)?;
+                shell.SetDescription(w!("Your mascot on the desktop")).map_err(fail)?;
+                shell.SetIconLocation(&exe_w, 0).map_err(fail)?;
+            }
+            shell.SetHotkey(word).map_err(fail)?;
+            file.Save(&link_w, true).map_err(fail)?;
+            // Tell Explorer, which is what listens for the key.
+            SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, Some(link_w.as_ptr() as _), None);
+        }
+        Ok(())
+    }
+
+    /// The key a shortcut file holds (0 for none).
+    #[cfg(test)]
+    pub fn link_hotkey(link: &Path) -> Option<u16> {
+        use windows::Win32::System::Com::STGM_READ;
+        // SAFETY: as above.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_ALL).ok()?;
+            let file: IPersistFile = shell.cast().ok()?;
+            file.Load(&HSTRING::from(link.as_os_str()), STGM_READ).ok()?;
+            shell.GetHotkey().ok()
+        }
+    }
+
     // ----- Window shape -----
 
     /// The part of the mascot window that exists: the rest is not drawn and lets clicks and
-    /// drags through to whatever is behind it.
-    #[derive(Debug, Clone, Copy, PartialEq)]
+    /// drags through to whatever is behind it. Everything is in physical pixels from the
+    /// window's corner.
+    #[derive(Debug, Clone, PartialEq)]
     pub enum Shape {
         /// The whole window.
         Full,
-        /// A rectangle (x, y, width, height) in physical pixels from the window's corner.
-        Rect(i32, i32, i32, i32),
-        /// A circle (centre x, centre y, radius) joined with a rectangle.
-        Halo((i32, i32, i32), (i32, i32, i32, i32)),
+        /// Rectangles (x, y, width, height) and, if given, a circle (centre x, centre y, radius).
+        Parts { rects: Vec<(i32, i32, i32, i32)>, circle: Option<(i32, i32, i32)> },
     }
 
-    pub fn set_window_shape(hwnd: isize, shape: Shape) {
+    pub fn set_window_shape(hwnd: isize, shape: &Shape) {
         use windows::Win32::Graphics::Gdi::{CombineRgn, CreateEllipticRgn, CreateRectRgn, DeleteObject, HRGN, RGN_OR, SetWindowRgn};
         // SAFETY: the regions are created here; the system owns the one passed to SetWindowRgn.
         unsafe {
             let hwnd = HWND(hwnd as _);
             let region: Option<HRGN> = match shape {
                 Shape::Full => None,
-                Shape::Rect(x, y, w, h) => Some(CreateRectRgn(x, y, x + w, y + h)),
-                Shape::Halo((cx, cy, r), (x, y, w, h)) => {
-                    let circle = CreateEllipticRgn(cx - r, cy - r, cx + r, cy + r);
-                    let rect = CreateRectRgn(x, y, x + w, y + h);
-                    CombineRgn(Some(circle), Some(circle), Some(rect), RGN_OR);
-                    let _ = DeleteObject(rect.into());
-                    Some(circle)
+                Shape::Parts { rects, circle } => {
+                    let all = CreateRectRgn(0, 0, 0, 0);
+                    for &(x, y, w, h) in rects {
+                        let part = CreateRectRgn(x, y, x + w, y + h);
+                        CombineRgn(Some(all), Some(all), Some(part), RGN_OR);
+                        let _ = DeleteObject(part.into());
+                    }
+                    if let Some((cx, cy, r)) = *circle {
+                        let part = CreateEllipticRgn(cx - r, cy - r, cx + r, cy + r);
+                        CombineRgn(Some(all), Some(all), Some(part), RGN_OR);
+                        let _ = DeleteObject(part.into());
+                    }
+                    Some(all)
                 }
             };
             SetWindowRgn(hwnd, region, true);
@@ -556,6 +688,31 @@ mod tests {
             assert!(out.text.unwrap().to_uppercase().contains("HELLO WORLD"));
             assert!(out.note.unwrap().contains("words copied"));
         }
+    }
+
+    #[test]
+    fn keys_become_the_word_a_shortcut_file_stores() {
+        assert_eq!(hotkey_word("Ctrl+Alt+H"), Some(0x0648));
+        assert_eq!(hotkey_word("ctrl+shift+7"), Some(0x0337));
+        assert_eq!(hotkey_word("F5"), Some(0x0074));
+        assert_eq!(hotkey_word("Shift+H"), None, "Explorer wants Ctrl or Alt");
+        assert_eq!(hotkey_word("Super+H"), None, "a shortcut file cannot hold the Windows key");
+        assert_eq!(hotkey_word("Ctrl+Alt"), None);
+    }
+
+    #[test]
+    fn a_shortcut_file_takes_and_loses_its_key() {
+        let dir = std::env::temp_dir().join(format!("hatchling-link-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let link = dir.join("Test.lnk");
+        let exe = std::env::current_exe().unwrap();
+        let word = hotkey_word("Ctrl+Alt+H").unwrap();
+        win::set_link_hotkey(&link, Some(&exe), word).unwrap();
+        assert_eq!(win::link_hotkey(&link), Some(word));
+        win::set_link_hotkey(&link, None, 0).unwrap();
+        assert_eq!(win::link_hotkey(&link), Some(0));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(win::start_menu_link().unwrap().parent().unwrap().is_dir());
     }
 
     #[test]

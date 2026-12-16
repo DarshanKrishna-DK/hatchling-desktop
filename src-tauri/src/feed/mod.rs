@@ -294,7 +294,7 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
     if all(Kind::Pdf) && n >= 2 {
         let order = choice("order", "Order", "name", &[("name", "By name"), ("fed", "As dropped")]);
         out.push(action("pdf.merge", "Merge", "Join them into one PDF", "merge", vec![order.clone()]));
-        out.push(action("pdf.merge_shrink", "Merge and shrink", "Join them and make the result smaller", "shrink", vec![order, level()]));
+        out.push(action("pdf.merge_shrink", "Merge small", "Join them and make the result smaller", "shrink", vec![order, level()]));
     } else if all(Kind::Pdf) {
         let many_pages = items[0].pages.map(|p| p > 1).unwrap_or(true);
         out.push(action("pdf.shrink", "Shrink", "Make the PDF smaller", "shrink", vec![level()]));
@@ -348,8 +348,8 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
         }
     } else if all(Kind::Folder) && n == 1 {
         out.push(action("folder.zip", "Zip it", "Pack the folder into one zip file", "zip", vec![]));
-        out.push(action("folder.space", "What takes space", "See the biggest things inside", "space", vec![]));
-        out.push(action("folder.dupes", "Find duplicates", "Find files that are exact copies", "dupes", vec![]));
+        out.push(action("folder.space", "Space used", "See the biggest things inside", "space", vec![]));
+        out.push(action("folder.dupes", "Duplicates", "Find files that are exact copies", "dupes", vec![]));
     } else if all(Kind::Zip) && n == 1 {
         out.push(action("zip.unzip", "Unzip here", "Unpack into a new folder", "unzip", vec![]));
     }

@@ -103,17 +103,6 @@ fn push_refs(obj: &Object, out: &mut Vec<ObjectId>) {
     }
 }
 
-/// Replace references to objects that are not in the document with null.
-fn null_dangling(obj: &mut Object, known: &HashSet<ObjectId>) {
-    match obj {
-        Object::Reference(id) if !known.contains(id) => *obj = Object::Null,
-        Object::Array(a) => a.iter_mut().for_each(|o| null_dangling(o, known)),
-        Object::Dictionary(d) => d.iter_mut().for_each(|(_, o)| null_dangling(o, known)),
-        Object::Stream(s) => s.dict.iter_mut().for_each(|(_, o)| null_dangling(o, known)),
-        _ => {}
-    }
-}
-
 /// Copy the pages `page_ids` of `src`, and everything they use, into `out` under new object
 /// ids starting at `out.max_id + 1`. Returns the new page ids in order. The pages point at
 /// `parent`. Links to pages that are not copied become dead links.

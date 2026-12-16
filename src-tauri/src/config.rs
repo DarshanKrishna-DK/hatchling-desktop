@@ -27,7 +27,17 @@ pub struct Config {
     pub hook_enabled: bool,
     pub hook_port: u16,
     pub hook_token: String,
+    /// Feed me: the folder results go to. `None` saves each result next to the file it came from.
+    pub feed_out_dir: Option<String>,
+    /// Feed me: the keyboard shortcut that feeds the files selected in the file manager.
+    pub feed_shortcut_on: bool,
+    pub feed_shortcut: String,
+    /// Feed me: the same shortcut also starts the app when it is not running (Windows).
+    pub feed_launch_key: bool,
 }
+
+/// Control (Ctrl) + Alt (Option) + H, the same keys on Windows and macOS.
+pub const DEFAULT_FEED_SHORTCUT: &str = "Ctrl+Alt+H";
 
 impl Default for Config {
     fn default() -> Self {
@@ -40,6 +50,10 @@ impl Default for Config {
             hook_enabled: true,
             hook_port: DEFAULT_HOOK_PORT,
             hook_token: String::new(),
+            feed_out_dir: None,
+            feed_shortcut_on: true,
+            feed_shortcut: DEFAULT_FEED_SHORTCUT.into(),
+            feed_launch_key: true,
         }
     }
 }
@@ -120,6 +134,8 @@ mod tests {
         let cfg = Config::load(&path);
         assert!(cfg.sound);
         assert!(!cfg.watch, "Watch with me is off by default");
+        assert!(cfg.feed_out_dir.is_none(), "results go next to the file by default");
+        assert_eq!(cfg.feed_shortcut, DEFAULT_FEED_SHORTCUT);
         assert_eq!(cfg.hook_token.len(), 64);
         cfg.save(&path).unwrap();
         let again = Config::load(&path);
