@@ -607,9 +607,10 @@ fn is_this_app(p: &Path) -> bool {
     std::env::current_exe().is_ok_and(|exe| exe == p) || (matches!(ext.as_str(), "lnk" | "exe" | "app") && stem.contains("hatchling"))
 }
 
-/// What the mascot offers when it is called with nothing to eat.
+/// What the mascot offers when it is called with nothing to eat. Async, because Settings may
+/// open a window, and building one from the main thread's own command hangs.
 #[tauri::command]
-pub fn feed_call_action(app: AppHandle, action: String) {
+pub async fn feed_call_action(app: AppHandle, action: String) {
     use tauri_plugin_dialog::DialogExt;
     match action.as_str() {
         "files" => {

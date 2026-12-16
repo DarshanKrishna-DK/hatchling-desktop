@@ -753,6 +753,7 @@ function onCursor(c: { x: number; y: number }) {
   let dx = (c.x - (boxAt.x + size.width / 2)) / dpr();
   let dy = (c.y - (boxAt.y + size.height * 0.4)) / dpr();
   const over = Math.abs(dx) < 70 && Math.abs(dy) < 90;
+  onHover(over);
   // Calm mode: a glance with the eyes, no turning.
   if (calm) {
     const far = Math.hypot(dx, dy) || 1;
@@ -847,20 +848,23 @@ window.addEventListener("pointerup", () => {
 let leftAt = -Infinity;
 let greeted = false;
 
-el.addEventListener("pointerenter", (ev) => {
-  const e = ev as PointerEvent;
+/**
+ * The pointer came onto the mascot (`over`) or went away. Read from the cursor the app follows
+ * anywhere on the screen, not from pointer events: the window is cut to the mascot's shape, and
+ * the page is not told when the pointer leaves the shape, so it would wave only once.
+ */
+function onHover(over: boolean) {
+  if (!over) {
+    if (greeted) leftAt = performance.now();
+    greeted = false;
+    return;
+  }
   // One wave for each visit, and not again until the pointer has been away for a moment.
   if (greeted || performance.now() - leftAt < 1500) return;
-  if (e.buttons !== 0 || dragging || feeding || hidden || reduced || walking || watchPhase !== "off") return;
+  if (down || dragging || feeding || hidden || reduced || walking || watchPhase !== "off") return;
   greeted = true;
-  // A sleeping mascot wakes up and waves.
-  asleep = false;
   doMove("wave", calm);
-});
-el.addEventListener("pointerleave", () => {
-  if (greeted) leftAt = performance.now();
-  greeted = false;
-});
+}
 
 // Right click: the mini player.
 window.addEventListener("contextmenu", (e) => {

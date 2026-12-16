@@ -588,6 +588,8 @@ function apply(s: Settings) {
   renderHook();
   renderWatch();
   renderFeed();
+  // The actions circle and Where it stays. Not while a row is being dragged.
+  if (!document.querySelector(".circle-item.dragging")) renderCircle();
 }
 
 preview.addEventListener("hatchling:ready", () => {

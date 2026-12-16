@@ -49,9 +49,10 @@ fn home(app: &AppHandle) -> Option<PathBuf> {
 
 // ---------- The window ----------
 
-/// Open the workbench on a tool, with a file if the tool works on one.
+/// Open the workbench on a tool, with a file if the tool works on one. Async: building a window
+/// from a command that runs on the main thread waits for that same thread, and hangs.
 #[tauri::command]
-pub fn workbench_open(app: AppHandle, tool: String, path: Option<String>) -> Result<(), String> {
+pub async fn workbench_open(app: AppHandle, tool: String, path: Option<String>) -> Result<(), String> {
     if !TOOLS.contains(&tool.as_str()) {
         return Err("I do not know that tool.".into());
     }
