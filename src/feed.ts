@@ -28,7 +28,7 @@ import type { MascotEl, StageLike } from "./shared";
 
 // ---------- What the Rust side sends (src-tauri/src/feed/mod.rs and jobs.rs) ----------
 
-type Kind = "pdf" | "image" | "zip" | "folder" | "video" | "audio" | "text" | "other";
+type Kind = "pdf" | "image" | "svg" | "csv" | "json" | "markdown" | "zip" | "folder" | "video" | "audio" | "text" | "other";
 interface Item {
   path: string;
   name: string;
@@ -36,8 +36,9 @@ interface Item {
   size: number;
 }
 type OptSpec =
-  | { kind: "choice"; id: string; label: string; choices: { value: string; label: string }[]; default: string }
-  | { kind: "text"; id: string; label: string; placeholder: string; hint: string };
+  | { kind: "choice"; id: string; label: string; choices: { value: string; label: string }[]; default: string; list?: boolean }
+  | { kind: "text"; id: string; label: string; placeholder: string; hint: string; secret?: boolean; optional?: boolean }
+  | { kind: "order"; id: string; label: string; hint: string };
 interface Action {
   id: string;
   label: string;
@@ -60,7 +61,7 @@ interface Output {
 }
 interface Report {
   title: string;
-  rows: { label: string; detail: string; path?: string; fraction?: number }[];
+  rows: { label: string; detail: string; path?: string; fraction?: number; color?: string; copy?: string }[];
   footer: string;
 }
 interface Done {
@@ -114,6 +115,8 @@ interface RingItem {
   hint: string;
   icon?: string;
   pill?: boolean;
+  /** A line in a short list above the mascot, for choices with long names. */
+  row?: boolean;
   primary?: boolean;
   quiet?: boolean;
   /** What the line under the mascot says for this one, if not its label and hint. */
@@ -197,6 +200,43 @@ const DOING: Record<string, string> = {
   "folder.space": "Measuring",
   "folder.dupes": "Comparing",
   "any.checksum": "Working it out",
+  "any.info": "Looking closely",
+  "pdf.protect": "Locking",
+  "pdf.unlock": "Unlocking",
+  "pdf.watermark": "Marking",
+  "pdf.numbers": "Numbering",
+  "pdf.delete": "Taking pages out",
+  "pdf.order": "Sorting pages",
+  "pdf.pictures": "Finding pictures",
+  "pdf.txt": "Reading",
+  "img.crop": "Cropping",
+  "img.turn": "Turning",
+  "img.cutout": "Cutting out",
+  "img.social": "Fitting",
+  "img.palette": "Finding colours",
+  "svg.png": "Drawing",
+  "csv.xlsx": "Filling cells",
+  "csv.json": "Converting",
+  "csv.clean": "Cleaning",
+  "csv.stats": "Counting",
+  "json.format": "Tidying",
+  "json.check": "Checking",
+  "json.csv": "Converting",
+  "md.pdf": "Laying out",
+  "md.html": "Writing",
+  "vid.shrink": "Shrinking",
+  "vid.mp4": "Converting",
+  "vid.trim": "Trimming",
+  "vid.gif": "Making a GIF",
+  "vid.audio": "Taking the sound",
+  "vid.grid": "Picking frames",
+  "vid.info": "Looking closely",
+  "aud.convert": "Converting",
+  "aud.trim": "Trimming",
+  "aud.info": "Listening",
+  "make.qr": "Drawing",
+  "make.password": "Rolling dice",
+  "make.gradient": "Mixing",
   "any.copy_path": "Copying",
 };
 
@@ -531,7 +571,7 @@ export function initFeed(host: FeedHost) {
     if (!info || !info.actions.length) return void cough("I do not know what to do with that.", mine);
     await makeRoom(ringNeed());
     if (mine !== session) return;
-    openMain();
+    openMain(0);
   }
 
   async function eat(files: string[], from: { x: number; y: number } | undefined, mine: number) {
@@ -755,6 +795,10 @@ export function initFeed(host: FeedHost) {
   /** What Esc does on this page: go back a page, or give the files back. */
   let onBack: () => void = () => {};
   let inputEl: HTMLInputElement | null = null;
+  /** Keys for a panel in the fan (the page strip). Returns true when it took the key. */
+  let panelKeys: ((e: KeyboardEvent) => boolean) | null = null;
+  /** Dev builds: set the order in the page strip. */
+  let devOrder: ((value: string) => void) | null = null;
 
   /**
    * Slots in the fan for `n` things. Actions are numbered from the middle outwards, so the best
@@ -788,6 +832,8 @@ export function initFeed(host: FeedHost) {
   function clearRing(fast = false) {
     window.clearTimeout(ringTimer);
     inputEl = null;
+    panelKeys = null;
+    devOrder = null;
     const old = ringEl;
     const cap = captionEl;
     ringEl = null;
@@ -847,7 +893,22 @@ export function initFeed(host: FeedHost) {
     ring.append(backdrop);
     const pill = list.some((i) => i.pill);
     const where = slots(list.length, pill);
+    // Choices with long names sit in a short list above the mascot.
+    const panel = list.some((i) => i.row) ? h("div", "feed-list") : null;
+    if (panel) ring.append(panel);
     list.forEach((item, i) => {
+      if (item.row && panel) {
+        const b = h("button", `feed-item row${item.primary ? " primary" : ""}`);
+        b.type = "button";
+        b.setAttribute("role", "menuitem");
+        b.tabIndex = -1;
+        b.append(h("span", "feed-row-name", item.label));
+        if (i < 9) b.append(h("span", "feed-key", String(i + 1)));
+        b.addEventListener("pointerenter", () => setFocus(i, true));
+        b.addEventListener("click", () => choose(i));
+        panel.append(b);
+        return;
+      }
       const s = where[i];
       if (item.at !== undefined) {
         const a = ((item.at - 90) * Math.PI) / 180;
@@ -920,7 +981,10 @@ export function initFeed(host: FeedHost) {
       if (!silent) host.sound("click", 0.14);
       // The mascot looks at the button in question.
       const slot = buttons[i]?.parentElement;
-      if (slot) lookAt(Number(slot.dataset.x) * 0.9, Number(slot.dataset.y) * 0.9);
+      if (items[i].row) {
+        lookAt(0, -150);
+        buttons[i]?.scrollIntoView({ block: "nearest" });
+      } else if (slot) lookAt(Number(slot.dataset.x) * 0.9, Number(slot.dataset.y) * 0.9);
     }
     const top = captionEl?.firstElementChild?.textContent ?? "";
     const [strong, rest] = items[i].caption ?? [items[i].label, items[i].hint];
@@ -931,6 +995,8 @@ export function initFeed(host: FeedHost) {
   /** Move along the fan: -1 to the left, +1 to the right. */
   function moveFocus(dir: -1 | 1) {
     if (!items.length) return;
+    // A list is walked from top to bottom.
+    if (items.some((i) => i.row)) return void setFocus((Math.max(0, focus) + dir + items.length) % items.length);
     const where = slots(items.length, items.some((i) => i.pill));
     const here = where[Math.max(0, focus)].pos;
     const next = (here + dir + items.length) % items.length;
@@ -947,49 +1013,113 @@ export function initFeed(host: FeedHost) {
     window.setTimeout(() => item.run(), reduced() ? 0 : 130);
   }
 
-  /** The first page: one button for each action, and More when there are over eight. */
-  function openMain(showRest = false) {
+  /** The page of the fan that is open, so Back from a question returns to it. */
+  let mainPage = 0;
+
+  /** Actions in pages: all of them when they fit, or the best 7 first and More for the rest. */
+  function pagesOf(all: Action[]): Action[][] {
+    if (all.length <= 8) return [all];
+    const pages = [all.slice(0, 7)];
+    let rest = all.slice(7);
+    // A page in the middle holds 6, with More and Back beside them.
+    while (rest.length > 7) {
+      pages.push(rest.slice(0, 6));
+      rest = rest.slice(6);
+    }
+    pages.push(rest);
+    return pages;
+  }
+
+  /** A page of actions: one round button for each, More for the next page, Back for the one before. */
+  function openMain(page = 0) {
     if (!info) return;
-    const all = info.actions;
-    const asItem = (a: Action): RingItem => ({ label: a.label, hint: a.hint, icon: a.icon, primary: a.primary, run: () => pick(a, 0, {}) });
-    let list: RingItem[];
-    if (all.length <= 8) list = all.map(asItem);
-    else if (!showRest) list = [...all.slice(0, 7).map(asItem), { label: "More", hint: "See the other things I can do", icon: "more", quiet: true, run: () => openMain(true) }];
-    else list = [...all.slice(7).map(asItem), { label: "Back", hint: "Back to the first ones", icon: "back", quiet: true, run: () => openMain(false) }];
-    showRing(list, info.summary, showRest ? () => openMain(false) : giveBack);
+    const pages = pagesOf(info.actions);
+    const p = Math.max(0, Math.min(page, pages.length - 1));
+    mainPage = p;
+    const asItem = (a: Action): RingItem => ({ label: a.label, hint: a.hint, icon: a.icon, primary: a.primary, run: () => (a.id.startsWith("wb.") ? void openBench(a) : pick(a, 0, {})) });
+    const list: RingItem[] = pages[p].map(asItem);
+    if (p < pages.length - 1) list.push({ label: "More", hint: "See the other things I can do", icon: "more", quiet: true, run: () => openMain(p + 1) });
+    if (p > 0) list.push({ label: "Back", hint: "Back to the ones before", icon: "back", quiet: true, run: () => openMain(p - 1) });
+    showRing(list, info.summary, p > 0 ? () => openMain(p - 1) : giveBack);
+  }
+
+  /** Some things need more room than a fan: they open in the workbench window, with this file. */
+  async function openBench(action: Action) {
+    const mine = session;
+    try {
+      await invoke("workbench_open", { tool: action.id.slice(3), path: paths[0] ?? null });
+    } catch (e) {
+      clearRing();
+      return void cough(typeof e === "string" ? e : "I could not open the workbench.", mine);
+    }
+    host.sound("pop", 0.3);
+    void finish();
   }
 
   /** An action was picked: ask its quick questions one at a time, then run it. */
   function pick(action: Action, step: number, answers: Record<string, string>) {
     const opt = action.options?.[step];
     if (!opt) return void run(action, answers);
-    const back = () => (step === 0 ? openMain() : pick(action, step - 1, answers));
+    const back = () => (step === 0 ? openMain(mainPage) : pick(action, step - 1, answers));
     const next = (value: string) => pick(action, step + 1, { ...answers, [opt.id]: value });
+    const backItem: RingItem = { label: "Back", hint: "Pick something else", icon: "back", quiet: true, run: back };
+    if (opt.kind === "choice" && opt.list) {
+      // Long names: a short list above the mascot.
+      const list: RingItem[] = opt.choices.map((c) => ({ label: c.label, hint: opt.label, row: true, primary: c.value === opt.default, caption: [opt.label, c.label], run: () => next(c.value) }));
+      list.push({ ...backItem, at: -78 });
+      const mine = session;
+      void makeRoom({ ...ringNeed(), t: -(150 + opt.choices.length * 34) }).then(() => {
+        if (mine !== session) return;
+        place();
+        showRing(list, action.label, back, Math.max(0, opt.choices.findIndex((c) => c.value === opt.default)));
+      });
+      return;
+    }
     if (opt.kind === "choice") {
       const list: RingItem[] = opt.choices.map((c) => ({ label: c.label, hint: opt.label, pill: true, primary: c.value === opt.default, caption: [opt.label, c.label], run: () => next(c.value) }));
-      list.push({ label: "Back", hint: "Pick something else", icon: "back", quiet: true, run: back });
+      list.push(backItem);
       showRing(list, action.label, back, Math.max(0, opt.choices.findIndex((c) => c.value === opt.default)));
       return;
     }
-    // A short text answer (which pages): a field at the top of the fan.
-    showRing([{ label: "Back", hint: "Pick something else", icon: "back", quiet: true, at: -62, run: back }], action.label, back);
+    if (opt.kind === "order") return void pickOrder(action, opt, back, next);
+    // A short text answer (which pages, a password): a field at the top of the fan.
+    showRing([{ ...backItem, at: -62 }], action.label, back);
     const field = h("form", "feed-field");
     const input = h("input");
-    input.type = "text";
+    input.type = opt.secret ? "password" : "text";
     input.placeholder = opt.placeholder;
     input.setAttribute("aria-label", opt.label);
-    input.autocomplete = "off";
+    input.autocomplete = opt.secret ? "new-password" : "off";
     input.spellcheck = false;
+    field.append(input);
+    if (opt.secret) {
+      // Show or hide what was typed.
+      const eye = h("button", "feed-eye");
+      eye.type = "button";
+      eye.setAttribute("aria-label", "Show what I typed");
+      eye.append(icon("eye", 16));
+      eye.addEventListener("click", () => {
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        eye.replaceChildren(icon(show ? "eyeoff" : "eye", 16));
+        eye.setAttribute("aria-label", show ? "Hide what I typed" : "Show what I typed");
+        input.focus();
+      });
+      field.append(eye);
+    }
     const go = h("button", "feed-go");
     go.type = "submit";
     go.setAttribute("aria-label", "Go");
     go.append(icon("go", 18));
-    field.append(input, go);
+    field.append(go);
     field.addEventListener("submit", (e) => {
       e.preventDefault();
-      const value = input.value.trim();
-      if (!value) return void field.animate([{ transform: "translate(-50%, -50%)" }, { transform: "translate(calc(-50% - 5px), -50%)" }, { transform: "translate(calc(-50% + 5px), -50%)" }, { transform: "translate(-50%, -50%)" }], { duration: 220 });
+      // A password is used just as it was typed.
+      const value = opt.secret ? input.value : input.value.trim();
+      if (!value && !opt.optional) return void field.animate([{ transform: "translate(-50%, -50%)" }, { transform: "translate(calc(-50% - 5px), -50%)" }, { transform: "translate(calc(-50% + 5px), -50%)" }, { transform: "translate(-50%, -50%)" }], { duration: 220 });
       host.sound("pop", 0.35);
+      // What was typed leaves the page with the field.
+      input.value = "";
       next(value);
     });
     input.addEventListener("input", armRingTimer);
@@ -997,6 +1127,123 @@ export function initFeed(host: FeedHost) {
     inputEl = input;
     setCaption(action.label, opt.label, `${opt.hint}. Enter to go`);
     window.setTimeout(() => input.focus(), 60);
+  }
+
+  /** Put the pages of a PDF in a new order: a strip of small pages to drag or move with the keys. */
+  function pickOrder(action: Action, opt: Extract<OptSpec, { kind: "order" }>, back: () => void, next: (value: string) => void) {
+    const mine = session;
+    const file = paths[0];
+    void (async () => {
+      await makeRoom({ ...ringNeed(), t: -400 });
+      if (mine !== session) return;
+      place();
+      showRing([{ label: "Back", hint: "Pick something else", icon: "back", quiet: true, at: -84, run: back }], action.label, back);
+      const strip = h("div", "feed-strip");
+      const grid = h("div", "feed-strip-grid");
+      grid.setAttribute("role", "listbox");
+      grid.setAttribute("aria-label", opt.label);
+      const go = h("button", "feed-strip-go");
+      go.type = "button";
+      go.append(h("span", "", "Save this order"), icon("go", 15));
+      strip.append(grid, go);
+      ringEl?.append(strip);
+      setCaption(action.label, opt.label, opt.hint);
+      const data = await invoke<{ count: number; thumbs: string[] }>("feed_page_thumbs", { path: file }).catch(() => ({ count: 0, thumbs: [] as string[] }));
+      if (mine !== session || !strip.isConnected) return;
+      if (data.count === 0 || data.count > data.thumbs.length) {
+        // Too many pages to show (or no pictures of them): type the order.
+        strip.remove();
+        return void pick({ ...action, options: [{ kind: "text", id: opt.id, label: opt.label, placeholder: "3, 1, 2", hint: "Every page, in the order you want" }] }, 0, {});
+      }
+      let order = Array.from({ length: data.count }, (_, i) => i + 1);
+      let at = 0;
+      const tiles = new Map<number, HTMLButtonElement>();
+      for (const n of order) {
+        const tile = h("button", "feed-page");
+        tile.type = "button";
+        tile.setAttribute("role", "option");
+        const img = h("img");
+        img.src = data.thumbs[n - 1];
+        img.alt = "";
+        img.draggable = false;
+        tile.append(img, h("span", "", String(n)));
+        tiles.set(n, tile);
+      }
+      const paint = (moved?: number) => {
+        // Keep each tile, so a moved page slides from where it was.
+        const before = new Map(order.map((n) => [n, tiles.get(n)!.getBoundingClientRect()]));
+        grid.replaceChildren(...order.map((n) => tiles.get(n)!));
+        order.forEach((n, i) => {
+          const tile = tiles.get(n)!;
+          tile.classList.toggle("focus", i === at);
+          tile.setAttribute("aria-selected", String(i === at));
+          tile.setAttribute("aria-label", `Page ${n}, now in place ${i + 1}`);
+          const was = before.get(n)!;
+          const now = tile.getBoundingClientRect();
+          if (!reduced() && was.width && (was.left !== now.left || was.top !== now.top)) {
+            tile.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)` }, { transform: "none" }], { duration: n === moved ? 0 : 220, easing: EASE });
+          }
+        });
+        tiles.get(order[at])?.scrollIntoView({ block: "nearest" });
+        armRingTimer();
+      };
+      const move = (from: number, to: number) => {
+        if (to < 0 || to >= order.length || from === to) return;
+        const [n] = order.splice(from, 1);
+        order.splice(to, 0, n);
+        at = to;
+        host.sound("click", 0.14);
+        paint(n);
+      };
+      const submit = () => {
+        if (order.every((n, i) => n === i + 1)) {
+          return void strip.animate([{ transform: "translate(-50%, 0)" }, { transform: "translate(calc(-50% - 5px), 0)" }, { transform: "translate(calc(-50% + 5px), 0)" }, { transform: "translate(-50%, 0)" }], { duration: 220 });
+        }
+        host.sound("pop", 0.35);
+        next(order.join(","));
+      };
+      go.addEventListener("click", submit);
+      // Drag a page over another to put it there.
+      let dragging: number | null = null;
+      grid.addEventListener("pointerdown", (e) => {
+        const tile = (e.target as HTMLElement).closest<HTMLButtonElement>(".feed-page");
+        if (!tile) return;
+        const i = order.findIndex((n) => tiles.get(n) === tile);
+        at = i;
+        dragging = order[i];
+        tile.classList.add("held");
+        grid.setPointerCapture(e.pointerId);
+        paint();
+      });
+      grid.addEventListener("pointermove", (e) => {
+        if (dragging === null) return;
+        const over = (document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.classList.contains("feed-page")) as HTMLButtonElement | undefined) ?? null;
+        if (!over || over === tiles.get(dragging)) return;
+        move(order.indexOf(dragging), order.findIndex((n) => tiles.get(n) === over));
+      });
+      const drop = () => {
+        if (dragging !== null) tiles.get(dragging)?.classList.remove("held");
+        dragging = null;
+      };
+      grid.addEventListener("pointerup", drop);
+      grid.addEventListener("pointercancel", drop);
+      panelKeys = (e) => {
+        const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "ArrowDown" ? 6 : e.key === "ArrowUp" ? -6 : 0;
+        if (step && e.shiftKey) move(at, Math.max(0, Math.min(order.length - 1, at + step)));
+        else if (step) {
+          at = Math.max(0, Math.min(order.length - 1, at + step));
+          paint();
+        } else if (e.key === "Enter") submit();
+        else return false;
+        return true;
+      };
+      devOrder = (value) => {
+        order = value.split(",").map(Number);
+        paint();
+      };
+      paint();
+      setCaption(action.label, opt.label, "Drag a page, or Shift and the arrow keys. Enter to save");
+    })();
   }
 
   // ---------- Work ----------
@@ -1184,11 +1431,31 @@ export function initFeed(host: FeedHost) {
         const li = h("li");
         const b = h("button", "feed-row");
         b.type = "button";
-        b.disabled = !row.path;
+        b.disabled = !row.path && !row.copy;
         if (row.path) b.title = "Show in folder";
+        else if (row.copy) b.title = "Copy";
         const line = h("span", "feed-row-line");
-        line.append(h("span", "feed-row-label", row.label), h("span", "feed-row-detail", row.detail));
+        if (row.color) {
+          const dot = h("i", "feed-row-swatch");
+          dot.style.background = row.color;
+          line.append(dot);
+        }
+        const detail = h("span", "feed-row-detail", row.detail);
+        // A long answer goes on its own lines under the name.
+        if (row.detail.length > 26 && !row.path) line.classList.add("stacked");
+        line.append(h("span", "feed-row-label", row.label), detail);
         b.append(line);
+        if (row.copy && !row.path) {
+          b.classList.add("copies");
+          b.addEventListener("click", () => {
+            void invoke("feed_copy", { text: row.copy }).then(() => {
+              host.sound("click", 0.2);
+              detail.textContent = "Copied";
+              window.setTimeout(() => (detail.textContent = row.detail), 1100);
+            });
+            armCardTimer();
+          });
+        }
         if (row.fraction !== undefined) {
           const bar = h("span", "feed-row-bar");
           const fill = h("i");
@@ -1480,6 +1747,7 @@ export function initFeed(host: FeedHost) {
         return onBack();
       }
       if (typing) return; // Enter submits the field
+      if (panelKeys?.(e)) return void e.preventDefault();
       const n = Number(e.key);
       if (e.key === "ArrowRight" || e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) moveFocus(1);
       else if (e.key === "ArrowLeft" || e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) moveFocus(-1);
@@ -1537,6 +1805,10 @@ export function initFeed(host: FeedHost) {
       inputEl.value = arg;
     } else if (cmd === "submit" && inputEl) {
       inputEl.form?.requestSubmit();
+    } else if (cmd === "order" && devOrder) {
+      devOrder(arg);
+    } else if (cmd === "submit" && panelKeys) {
+      panelKeys(new KeyboardEvent("keydown", { key: "Enter" }));
     } else if (cmd === "close") {
       void finish();
     }

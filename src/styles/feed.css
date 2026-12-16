@@ -756,6 +756,219 @@
   background: var(--coral);
 }
 
+.feed-row-line.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+}
+.feed-row-line.stacked .feed-row-detail {
+  flex: initial;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.feed-row-swatch {
+  flex: none;
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  margin-right: -2px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px rgb(17 17 16 / 0.14);
+}
+.feed-row-swatch + .feed-row-label {
+  flex: 1;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+}
+.feed .feed-row.copies {
+  cursor: copy;
+}
+
+/* ---------- A short list in the fan, for choices with long names ---------- */
+.feed-list {
+  position: absolute;
+  left: var(--cx);
+  bottom: calc(100% - var(--cy) + 112px);
+  transform: translateX(-50%);
+  width: 216px;
+  max-height: 300px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 6px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: var(--lift), 0 18px 34px -14px rgb(17 17 16 / 0.5);
+  pointer-events: auto;
+  animation: feed-list-in 320ms var(--spring) both;
+}
+@keyframes feed-list-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 22px) scale(0.86);
+  }
+}
+.feed .feed-item.row {
+  position: relative;
+  left: auto;
+  top: auto;
+  width: 100%;
+  height: 32px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 12px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.feed .feed-item.row.focus {
+  transform: none;
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: none;
+}
+.feed .feed-item.row:active {
+  transform: scale(0.985);
+}
+.feed .feed-item.row .feed-key {
+  position: static;
+  flex: none;
+  background: rgb(17 17 16 / 0.06);
+  box-shadow: none;
+}
+.feed .feed-item.row.focus .feed-key {
+  background: rgb(251 250 248 / 0.18);
+  color: var(--paper);
+}
+
+/* ---------- The eye in a password field ---------- */
+.feed .feed-eye {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--muted);
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.feed .feed-eye:hover {
+  background: var(--paper-deep);
+  color: var(--ink);
+}
+.feed-field:has(.feed-eye) {
+  width: 224px;
+}
+
+/* ---------- Pages to put in order ---------- */
+.feed-strip {
+  position: absolute;
+  left: var(--cx);
+  bottom: calc(100% - var(--cy) + 118px);
+  transform: translateX(-50%);
+  width: 322px;
+  padding: 10px;
+  box-sizing: border-box;
+  border-radius: 18px;
+  background: var(--paper);
+  box-shadow: var(--lift), 0 18px 34px -14px rgb(17 17 16 / 0.5);
+  pointer-events: auto;
+  animation: feed-list-in 320ms var(--spring) both;
+}
+.feed-strip-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 44px);
+  gap: 8px 7px;
+  justify-content: center;
+  min-height: 62px;
+  max-height: 206px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 4px 2px;
+  touch-action: none;
+}
+.feed .feed-page {
+  position: relative;
+  width: 44px;
+  height: 58px;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(17 17 16 / 0.14), 0 3px 8px -4px rgb(17 17 16 / 0.4);
+  overflow: hidden;
+  cursor: grab;
+  transition: box-shadow 140ms var(--ease), scale 200ms var(--spring);
+}
+.feed .feed-page img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.feed .feed-page span {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 9.5px;
+  font-weight: 650;
+  line-height: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.feed .feed-page.focus {
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink), 0 8px 14px -6px rgb(17 17 16 / 0.5);
+}
+.feed .feed-page.held {
+  cursor: grabbing;
+  scale: 1.08;
+  z-index: 1;
+}
+.feed .feed-strip-go {
+  width: 100%;
+  height: 34px;
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 12px;
+  background: var(--coral);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 650;
+  transition: background-color 140ms var(--ease), transform 200ms var(--spring);
+}
+.feed .feed-strip-go:hover {
+  background: var(--coral-deep);
+}
+.feed .feed-strip-go:active {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .feed-list,
+  .feed-strip {
+    animation: feed-fade 200ms linear both;
+  }
+}
+
 /* ---------- A short note in a speech bubble ---------- */
 .feed-note {
   position: absolute;

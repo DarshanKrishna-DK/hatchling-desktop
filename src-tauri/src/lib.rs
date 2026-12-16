@@ -692,6 +692,7 @@ pub fn run() {
             get_watch_status,
             open_privacy_settings,
             feeding::feed_inspect,
+            feeding::feed_page_thumbs,
             feeding::feed_run,
             feeding::feed_cancel,
             feeding::feed_reveal,

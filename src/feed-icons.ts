@@ -40,6 +40,65 @@ const P: Record<string, string> = {
   settings: '<path d="M4 7h9"/><path d="M17 7h3"/><circle cx="15" cy="7" r="2"/><path d="M4 17h3"/><path d="M11 17h9"/><circle cx="9" cy="17" r="2"/>',
   // A closed eye: go away for a while.
   hide: '<path d="M3 10c2.4 3 5.4 4.5 9 4.5s6.6-1.5 9-4.5"/><path d="m5.5 13.2-1.7 2.3"/><path d="m18.5 13.2 1.7 2.3"/><path d="M12 14.5v3"/>',
+  // A padlock, closed and open.
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="16" r="1.2"/>',
+  unlock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/><circle cx="12" cy="16" r="1.2"/>',
+  // A page with a word written across it.
+  watermark: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="m8.5 15.5 7-7"/><path d="m8.5 11.5 3-3"/><path d="m12.5 15.5 3-3"/>',
+  // A page with its number at the foot.
+  numbers: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M9 8h6"/><path d="M9 11.5h4"/><path d="M11.2 16.2 12.4 15v3.5"/>',
+  // A page going into the bin.
+  delete: '<path d="M5 7h14"/><path d="M10 7V4.5h4V7"/><path d="M7 7l.8 12a2 2 0 0 0 2 1.9h4.4a2 2 0 0 0 2-1.9L17 7"/><path d="M10.5 11v5.5"/><path d="M13.5 11v5.5"/>',
+  // Two pages changing places.
+  order: '<rect x="3" y="6" width="7" height="12" rx="1.8"/><rect x="14" y="6" width="7" height="12" rx="1.8"/><path d="M7 3.5h10"/><path d="m14.5 1.5 2.5 2-2.5 2"/><path d="M17 20.5H7"/><path d="m9.5 18.5-2.5 2 2.5 2"/>',
+  // A picture lifted out of a page.
+  extract: '<path d="M11 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/><rect x="11" y="3" width="10" height="9" rx="2"/><path d="m12 10.5 3-3 2.2 2 1.5-1.2 2.3 2.2"/>',
+  // A page of plain lines.
+  textfile: '<path d="M6 3h8l5 5v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/><path d="M8 12h8"/><path d="M8 15h8"/><path d="M8 18h5"/>',
+  // A pen signing on a line.
+  sign: '<path d="M4 20h16"/><path d="m14.5 4.5 3 3L9 16l-4 1 1-4z"/><path d="m12.5 6.5 3 3"/>',
+  crop: '<path d="M7 2v13a2 2 0 0 0 2 2h13"/><path d="M2 7h13a2 2 0 0 1 2 2v13"/>',
+  // A shape cut free of its ground.
+  cutout: '<rect x="3" y="3" width="18" height="18" rx="2.5" stroke-dasharray="3 3"/><circle cx="12" cy="10" r="3"/><path d="M6.5 19a5.5 5.5 0 0 1 11 0"/>',
+  // Three sliders.
+  edit: '<path d="M6 4v5"/><path d="M6 13v7"/><circle cx="6" cy="11" r="2"/><path d="M12 4v9"/><path d="M12 17v3"/><circle cx="12" cy="15" r="2"/><path d="M18 4v2"/><path d="M18 10v10"/><circle cx="18" cy="8" r="2"/>',
+  // A picture inside a wider frame.
+  frame: '<rect x="2.5" y="4" width="19" height="16" rx="3"/><rect x="6.5" y="8" width="11" height="8" rx="1.5"/>',
+  // A square post and a tall story side by side.
+  social: '<rect x="3" y="8" width="10" height="10" rx="2"/><rect x="15.5" y="4" width="6" height="16" rx="2"/><path d="m5 15.5 2.5-2.5 2 1.8 1.5-1.3"/>',
+  // A painter's board.
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.5-1-1.8-1-3 0-1 .8-2 2-2h2.5A3.5 3.5 0 0 0 21 10.500C20.5 6.2 16.7 3 12 3z"/><circle cx="7.8" cy="11" r="1.1"/><circle cx="10.5" cy="7.3" r="1.1"/><circle cx="15" cy="7.6" r="1.1"/>',
+  // A sheet of cells.
+  sheet: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9.500h18"/><path d="M3 14.500h18"/><path d="M9.5 4v16"/>',
+  braces: '<path d="M9 4c-2 0-3 1-3 3v2.500c0 1.3-.800 2.2-2 2.5 1.2.300 2 1.2 2 2.500V17c0 2 1 3 3 3"/><path d="M15 4c2 0 3 1 3 3v2.500c0 1.3.800 2.2 2 2.5-1.2.300-2 1.2-2 2.500V17c0 2-1 3-3 3"/>',
+  // A brush sweeping.
+  clean: '<path d="m14 4 6 6"/><path d="m17 7-6.5 6.5"/><path d="M10.5 13.5 8 11l-4.5 6.500c2 2.5 5 3.5 8 3z"/><path d="M4 4.500v2.5"/><path d="M2.8 5.800h2.5"/>',
+  // Bars of a chart.
+  stats: '<path d="M4 20V11"/><path d="M9.3 20V5"/><path d="M14.7 20v-7"/><path d="M20 20V8"/>',
+  code: '<path d="m8 7-5 5 5 5"/><path d="m16 7 5 5-5 5"/><path d="m13.5 4-3 16"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".600" fill="currentColor"/>',
+  eye: '<path d="M2.5 12c2.4-4 5.6-6 9.5-6s7.1 2 9.5 6c-2.4 4-5.6 6-9.5 6s-7.1-2-9.5-6z"/><circle cx="12" cy="12" r="2.8"/>',
+  eyeoff: '<path d="M2.5 12c2.4-4 5.6-6 9.5-6s7.1 2 9.5 6c-2.4 4-5.6 6-9.5 6s-7.1-2-9.5-6z"/><path d="m4 4 16 16"/>',
+  // Film with a play mark.
+  video: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10 9.2 5 2.8-5 2.800z"/>',
+  // A note of music.
+  audio: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
+  // Scissors.
+  trim: '<circle cx="6" cy="7" r="2.5"/><circle cx="6" cy="17" r="2.5"/><path d="m8 8.5 12 8"/><path d="m8 15.5 12-8"/>',
+  gif: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M9.5 10.500H8a1.5 1.5 0 0 0 0 3h1.500V12"/><path d="M12.2 10.500v3"/><path d="M15 13.500v-3h2.2"/><path d="M15 12h1.7"/>',
+  // A grid of small pictures.
+  grid: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>',
+  qr: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h2.500v2.5"/><path d="M21 14v3"/><path d="M14 20.500h3"/><path d="M19.5 20.500H21"/>',
+  key: '<circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3"/><path d="m16 7 2.5 2.5"/><path d="m18.5 4.5 2 2"/>',
+  // A dropper that picks a colour.
+  pipette: '<path d="m13 7 4 4"/><path d="m11.5 8.5-7 7V19h3.500l7-7"/><path d="m14.5 5.5 1.3-1.300a2.3 2.3 0 0 1 3.3 0l.700.700a2.3 2.3 0 0 1 0 3.300L18.5 9.500z"/>',
+  gradient: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8 4v16" stroke-dasharray="1.5 2.5"/><path d="M12 4v16" stroke-dasharray="3 2"/><path d="M16 4v16"/>',
+  invoice: '<path d="M6 3h8l5 5v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/><path d="M8 12h4"/><path d="M8 15.500h8"/><path d="M14.5 12H16"/><path d="M8 18.500h8"/>',
+  // A till roll with a zigzag foot.
+  receipt: '<path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.500L6 21z"/><path d="M9 8h6"/><path d="M9 11.500h6"/><path d="M9 15h3"/>',
+  // A spark: make something new.
+  make: '<path d="M12 3l1.8 5.200L19 10l-5.2 1.800L12 17l-1.8-5.200L5 10l5.2-1.800z"/><path d="M18.5 15.500v4"/><path d="M16.5 17.500h4"/>',
+  volume: '<path d="M4 9.500v5h3.500L12 18V6L7.5 9.500z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.500a7.5 7.5 0 0 1 0 11"/>',
   // Six dots: this can be dragged.
   grip: '<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',
 };
