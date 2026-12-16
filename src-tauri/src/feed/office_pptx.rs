@@ -922,10 +922,12 @@ impl Drawer<'_> {
                 let end = (here + span).min(cols.len());
                 let width = starts[end] - starts[here.min(cols.len())];
                 let color = if header { [1.0; 3] } else { cs.scheme("tx1").unwrap_or([0.0; 3]) };
+                // The table's look sets the words' colour; colours on the words themselves win.
                 let mut cell_lst = lst.clone();
-                if header {
-                    for l in &mut cell_lst {
-                        l.bold = Some(l.bold.unwrap_or(true));
+                for l in &mut cell_lst {
+                    l.color = Some(color);
+                    if header {
+                        l.bold = Some(true);
                     }
                 }
                 let paras = tc.child("txBody").map(|t| paragraphs(t, &cell_lst, cs, color, sc.slide_no)).unwrap_or_default();

@@ -31,6 +31,8 @@ const LIBRE: &str = "LibreOffice";
 static SERIAL: AtomicU32 = AtomicU32::new(0);
 /// LibreOffice shares one private profile, so conversions take turns.
 static LIBRE_LOCK: Mutex<()> = Mutex::new(());
+/// Office conversions take turns too.
+static OFFICE_LOCK: Mutex<()> = Mutex::new(());
 
 // ---------- What is installed ----------
 
@@ -271,6 +273,16 @@ function Save-Pid($name) {
     if ($p) { Set-Content -LiteralPath $env:HATCHLING_PID -Value $p.ProcessId }
   } catch {}
 }
+# Office says it is busy when it is still starting or the computer is loaded: try again.
+function Retry([scriptblock]$step) {
+  for ($i = 0; ; $i++) {
+    try { return & $step } catch {
+      $h = $_.Exception.HResult
+      if ($i -ge 20 -or -not ($h -eq -2147418111 -or $h -eq -2147417846 -or $_.Exception.Message -match 'busy|rejected')) { throw }
+      Start-Sleep -Milliseconds 500
+    }
+  }
+}
 $app = $null
 $file = $null
 try {
@@ -279,21 +291,21 @@ try {
     Save-Pid 'WINWORD.EXE'
     $app.Visible = $false
     $app.DisplayAlerts = 0
-    $file = $app.Documents.Open($in, $false, $true, $false, 'hatchling-no-password')
-    $file.ExportAsFixedFormat($out, 17)
+    $file = Retry { $app.Documents.Open($in, $false, $true, $false, 'hatchling-no-password') }
+    Retry { $file.ExportAsFixedFormat($out, 17) }
   } elseif ($kind -eq 'excel') {
     $app = New-Object -ComObject Excel.Application
     Save-Pid 'EXCEL.EXE'
     $app.Visible = $false
     $app.DisplayAlerts = $false
     $app.AskToUpdateLinks = $false
-    $file = $app.Workbooks.Open($in, 0, $true, 5, 'hatchling-no-password')
-    $file.ExportAsFixedFormat(0, $out)
+    $file = Retry { $app.Workbooks.Open($in, 0, $true, 5, 'hatchling-no-password') }
+    Retry { $file.ExportAsFixedFormat(0, $out) }
   } else {
     $app = New-Object -ComObject PowerPoint.Application
     Save-Pid 'POWERPNT.EXE'
-    $file = $app.Presentations.Open($in, $true, $false, $false)
-    $file.SaveAs($out, 32)
+    $file = Retry { $app.Presentations.Open($in, $true, $false, $false) }
+    Retry { $file.SaveAs($out, 32) }
   }
 } catch {
   [Console]::Error.WriteLine($_.Exception.Message)
@@ -318,6 +330,25 @@ try {
 }
 exit $code
 "#;
+
+const SWEEP_SCRIPT: &str = r#"
+$since = (Get-Date).AddSeconds(-[double]$env:HATCHLING_AGE)
+Get-CimInstance Win32_Process -Filter ("Name='" + $env:HATCHLING_EXE + "'") | Where-Object { $_.CommandLine -match 'Embedding' -and $_.CreationDate -ge $since } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+"#;
+
+/// Wait for a turn at a lock, looking for a cancel now and then.
+fn take_turn<'a>(lock: &'a Mutex<()>, ctx: &Ctx) -> Res<std::sync::MutexGuard<'a, ()>> {
+    loop {
+        match lock.try_lock() {
+            Ok(g) => return Ok(g),
+            Err(std::sync::TryLockError::Poisoned(p)) => return Ok(p.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                ctx.check()?;
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
+    }
+}
 
 fn encoded(script: &str) -> String {
     let bytes: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
@@ -346,16 +377,40 @@ fn with_office(copy: &Path, kind: OfficeKind, work: &Work, ctx: &Ctx) -> Res<Pat
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(std::fs::File::create(&err_file).map(Stdio::from).unwrap_or_else(|_| Stdio::null()));
+    // One Office conversion at a time, so a stopped one can be told apart from the others.
+    let _turn = take_turn(&OFFICE_LOCK, ctx)?;
+    let started = Instant::now();
     let mut child = hidden(&mut cmd).spawn().map_err(|_| Fail::Msg("I could not start PowerShell to ask Microsoft Office.".into()))?;
-    // On cancel or timeout, the Office program this started is stopped too.
+    // On cancel or timeout, the Office program this started is stopped too: by the number the
+    // script wrote down, and, in case it had no time to, any Office started for automation
+    // since this began. Programs the person opened themselves are never touched.
+    let exe = match kind.family() {
+        Family::Words => "WINWORD.EXE",
+        Family::Tables => "EXCEL.EXE",
+        Family::Slides => "POWERPNT.EXE",
+    };
     let stop_office = || {
         if let Some(pid) = std::fs::read_to_string(&pid_file).ok().and_then(|s| s.trim().parse::<u32>().ok()) {
             let _ = hidden(Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"])).stdout(Stdio::null()).stderr(Stdio::null()).status();
         }
+        // The program may still be starting up.
+        std::thread::sleep(Duration::from_millis(1500));
+        let age = started.elapsed().as_secs_f32() + 3.0;
+        let mut sweep = Command::new("powershell.exe");
+        sweep
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", &encoded(SWEEP_SCRIPT)])
+            .env("HATCHLING_EXE", exe)
+            .env("HATCHLING_AGE", format!("{age:.0}"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let _ = hidden(&mut sweep).status();
     };
     let status = wait(&mut child, ctx, name, &stop_office)?;
     if !status.success() || !out.is_file() {
         let detail = std::fs::read_to_string(&err_file).unwrap_or_default().to_lowercase();
+        #[cfg(test)]
+        eprintln!("{name} said: {}", detail.trim());
         if detail.contains("password") {
             return fail(super::office::LOCKED);
         }
@@ -385,17 +440,7 @@ fn with_libre(copy: &Path, work: &Work, ctx: &Ctx) -> Res<PathBuf> {
     // The console version waits for the work to finish and shows no window.
     let console = soffice.with_extension("com");
     let program = if cfg!(windows) && console.is_file() { console } else { soffice };
-    // Wait for our turn, looking for a cancel now and then.
-    let _turn = loop {
-        match LIBRE_LOCK.try_lock() {
-            Ok(g) => break g,
-            Err(std::sync::TryLockError::Poisoned(p)) => break p.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => {
-                ctx.check()?;
-                std::thread::sleep(Duration::from_millis(200));
-            }
-        }
-    };
+    let _turn = take_turn(&LIBRE_LOCK, ctx)?;
     let profile = std::env::temp_dir().join("hatchling-libreoffice-profile");
     let out_dir = work.0.join("out");
     std::fs::create_dir_all(&out_dir)?;
@@ -489,6 +534,22 @@ mod tests {
                     Err(e) => println!("{engine} {}: {e:?} after {took:.1} s", file.display()),
                 }
             }
+        }
+        // Cancelled halfway, the program is stopped and nothing is saved.
+        for engine in ["office", "libreoffice"] {
+            let cancel = std::sync::atomic::AtomicBool::new(false);
+            let progress = |_: f32, _: &str| {};
+            let ctx = Ctx { cancel: &cancel, progress: &progress, out_dir: Some(&dir.0) };
+            let start = Instant::now();
+            let r = std::thread::scope(|s| {
+                s.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(if engine == "office" { 1200 } else { 800 }));
+                    cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+                });
+                exact_pdf_with(&docx, engine, &ctx)
+            });
+            println!("{engine} cancelled: {:?} after {:.1} s", r.as_ref().err(), start.elapsed().as_secs_f32());
+            assert_eq!(r.unwrap_err(), Fail::Cancelled);
         }
         // Nothing is left in the private folders.
         let left: Vec<_> = std::fs::read_dir(std::env::temp_dir()).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().starts_with(&format!("hatchling-office-{}-", std::process::id()))).collect();

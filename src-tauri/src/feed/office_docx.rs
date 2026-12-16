@@ -17,7 +17,7 @@ use super::office::{
 use super::paper::{Face, Paper, Rgb};
 use super::{Ctx, Outcome, Res, fail, images, pdf};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const PAGE_NUMBER: char = '\u{E000}';
 const PAGE_COUNT: char = '\u{E001}';
@@ -2403,6 +2403,8 @@ pub(crate) mod tests {
 <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>
 </w:numbering>"#;
 
+    const CONTENT_TYPES: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"png\" ContentType=\"image/png\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/><Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/><Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/></Types>";
+
     pub fn para(text: &str) -> String {
         format!("<w:p><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>")
     }
@@ -2416,7 +2418,7 @@ pub(crate) mod tests {
         let header = format!("<w:hdr {NS}><w:p><w:r><w:t>Hatchling report</w:t></w:r></w:p></w:hdr>");
         let footer = format!("<w:ftr {NS}><w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:t xml:space=\"preserve\">Page </w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r><w:r><w:t xml:space=\"preserve\"> of </w:t></w:r><w:fldSimple w:instr=\" NUMPAGES \"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>");
         let mut parts: Vec<(&str, &[u8])> = vec![
-            ("[Content_Types].xml", b"<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>"),
+            ("[Content_Types].xml", CONTENT_TYPES.as_bytes()),
             ("_rels/.rels", b"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"),
             ("word/document.xml", doc.as_bytes()),
             ("word/_rels/document.xml.rels", doc_rels.as_bytes()),
@@ -2448,7 +2450,7 @@ pub(crate) mod tests {
         )
     }
 
-    fn rich_docx(dir: &TempDir) -> PathBuf {
+    fn rich_docx(dir: &TempDir) -> std::path::PathBuf {
         let p = dir.path("garden.docx");
         let png = fixtures::png(40, 20, [200, 30, 30]);
         make_docx(&p, &rich_body(), &[("word/media/image1.png", &png)], "<Relationship Id=\"rIdP\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image1.png\"/>");
