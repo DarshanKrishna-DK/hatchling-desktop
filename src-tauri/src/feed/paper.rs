@@ -29,6 +29,16 @@ pub enum Face {
 /// Red, green and blue from 0 to 1.
 pub type Rgb = [f32; 3];
 
+/// One step of a path for `Paper::path`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Seg {
+    Move(f32, f32),
+    Line(f32, f32),
+    /// Two control points, then the end point.
+    Curve(f32, f32, f32, f32, f32, f32),
+    Close,
+}
+
 pub const BLACK: Rgb = [0.09, 0.09, 0.11];
 pub const GREY: Rgb = [0.42, 0.43, 0.47];
 pub const PALE: Rgb = [0.93, 0.93, 0.95];
@@ -203,6 +213,8 @@ struct Run {
 pub struct FontBook {
     fonts: Vec<Font>,
     faces: HashMap<Face, usize>,
+    /// Font files to try first for a face, such as the family a document was written in.
+    preferred: HashMap<Face, Vec<String>>,
     /// The symbol font, once it has been looked for.
     symbols: Option<Option<usize>>,
     prefix: &'static str,
@@ -213,7 +225,15 @@ impl FontBook {
     /// `prefix` starts the names pages use for the fonts; it must not clash with names already
     /// on a page that is being written on.
     pub fn new(prefix: &'static str) -> Self {
-        Self { fonts: Vec::new(), faces: HashMap::new(), symbols: None, prefix, files: true }
+        Self { fonts: Vec::new(), faces: HashMap::new(), preferred: HashMap::new(), symbols: None, prefix, files: true }
+    }
+
+    /// Try these font files first for `face` (file names such as "calibri.ttf"). Files that are
+    /// not on this computer are skipped and the usual fonts take over.
+    pub fn prefer(&mut self, face: Face, files: &[&str]) {
+        if !self.faces.contains_key(&face) {
+            self.preferred.insert(face, files.iter().map(|s| s.to_string()).collect());
+        }
     }
 
     /// Only the fonts built into PDF readers. For computers with no usable font file, and tests.
@@ -231,7 +251,12 @@ impl FontBook {
         if let Some(i) = self.faces.get(&face) {
             return *i;
         }
-        let from_file = if self.files { load_file(file_names(face)) } else { None };
+        let preferred = self.preferred.get(&face).map(|names| names.iter().map(String::as_str).collect::<Vec<_>>()).unwrap_or_default();
+        let from_file = if !self.files {
+            None
+        } else {
+            (!preferred.is_empty()).then(|| load_file(&preferred)).flatten().or_else(|| load_file(file_names(face)))
+        };
         let source = match from_file {
             Some(f) => Source::File(Box::new(f)),
             None => match face {
@@ -627,10 +652,58 @@ impl Paper {
 
     /// Draw a picture in the box given, stretched to fill it.
     pub fn image(&mut self, img: &DynamicImage, x: f32, y: f32, w: f32, h: f32) {
+        let handle = self.add_image(img);
+        self.draw_image(handle, x, y, w, h);
+    }
+
+    /// Put a picture into the document once, to be drawn any number of times with `draw_image`.
+    pub fn add_image(&mut self, img: &DynamicImage) -> usize {
         let id = image_object(&mut self.doc, img);
         self.images.push(id);
-        let name = format!("Im{}", self.images.len());
-        self.op(&format!("q {:.2} 0 0 {:.2} {:.2} {:.2} cm /{name} Do Q", w, h, x, self.height - y - h));
+        self.images.len()
+    }
+
+    /// Draw a picture added with `add_image` in the box given, stretched to fill it.
+    pub fn draw_image(&mut self, handle: usize, x: f32, y: f32, w: f32, h: f32) {
+        self.op(&format!("q {:.2} 0 0 {:.2} {:.2} {:.2} cm /Im{handle} Do Q", w, h, x, self.height - y - h));
+    }
+
+    /// A shape made of lines and curves, filled, outlined or both. Points are measured from the
+    /// top left corner like everything else here.
+    pub fn path(&mut self, segs: &[Seg], fill: Option<Rgb>, stroke: Option<(Rgb, f32)>) {
+        if segs.is_empty() || (fill.is_none() && stroke.is_none()) {
+            return;
+        }
+        let h = self.height;
+        let mut s = String::new();
+        if let Some(c) = fill {
+            s.push_str(&format!("{:.3} {:.3} {:.3} rg ", c[0], c[1], c[2]));
+        }
+        if let Some((c, w)) = stroke {
+            s.push_str(&format!("{:.3} {:.3} {:.3} RG {:.2} w ", c[0], c[1], c[2], w.max(0.1)));
+        }
+        for seg in segs {
+            match *seg {
+                Seg::Move(x, y) => s.push_str(&format!("{:.2} {:.2} m ", x, h - y)),
+                Seg::Line(x, y) => s.push_str(&format!("{:.2} {:.2} l ", x, h - y)),
+                Seg::Curve(x1, y1, x2, y2, x, y) => s.push_str(&format!("{:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c ", x1, h - y1, x2, h - y2, x, h - y)),
+                Seg::Close => s.push_str("h "),
+            }
+        }
+        s.push_str(match (fill.is_some(), stroke.is_some()) {
+            (true, true) => "B",
+            (true, false) => "f",
+            _ => "S",
+        });
+        self.op(&s);
+    }
+
+    /// Start a new page of another size. The pages after it keep that size.
+    pub fn page_sized(&mut self, width: f32, height: f32) {
+        self.close_page();
+        self.width = width;
+        self.height = height;
+        self.open = true;
     }
 
     /// Close the last page and hand over the finished document.
