@@ -131,6 +131,57 @@
         </div>
       </section>
 
+      <section class="card" id="reminders-card" aria-labelledby="reminders-title">
+        <div class="card-head">
+          <h2 id="reminders-title">Reminders</h2>
+          <p class="pill" id="reminders-next-pill" hidden><span class="pill-label">Next</span> <strong id="reminders-next"></strong></p>
+        </div>
+        <p class="body">Your mascot comes out and tells you. Reminders stay on this computer.</p>
+        <ul class="rem-list" id="reminders-list" aria-label="Your reminders"></ul>
+        <p class="note tight" id="reminders-empty">No reminders yet. Click your mascot and pick Remind me, or add one here.</p>
+        <div class="rem-edit" id="reminders-edit" hidden></div>
+        <div class="actions">
+          <button type="button" class="btn small" id="reminders-add">Add a reminder</button>
+        </div>
+      </section>
+
+      <section class="card" id="focus-card" aria-labelledby="focus-title">
+        <div class="card-head">
+          <h2 id="focus-title">Focus and today</h2>
+        </div>
+        <p class="body">Start a focus session from the circle. Your mascot sits calmly until it ends, then suggests a short break.</p>
+        <dl class="stats" id="focus-stats">
+          <div><dt>Focus today</dt><dd id="stat-today">0 min</dd></div>
+          <div><dt>Sessions today</dt><dd id="stat-sessions">0</dd></div>
+          <div><dt>Last 7 days</dt><dd id="stat-week">0 min</dd></div>
+        </dl>
+
+        <div class="switch-row">
+          <div class="switch-copy">
+            <span class="switch-label" id="focus-ring-label">Show the timer ring</span>
+            <span class="switch-hint" id="focus-ring-hint">A small ring beside your mascot fills up as the session goes.</span>
+          </div>
+          <button type="button" class="switch" id="focus-ring" role="switch" aria-checked="true" aria-labelledby="focus-ring-label" aria-describedby="focus-ring-hint">
+            <span class="knob" aria-hidden="true"></span>
+          </button>
+        </div>
+
+        <div class="switch-row">
+          <div class="switch-copy">
+            <span class="switch-label" id="summary-on-label">Show my day each evening</span>
+            <span class="switch-hint" id="summary-on-hint">Focus time, reminders done, files fed and music. Counted on this computer only.</span>
+          </div>
+          <button type="button" class="switch" id="summary-on" role="switch" aria-checked="true" aria-labelledby="summary-on-label" aria-describedby="summary-on-hint">
+            <span class="knob" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="field" id="summary-at-field">
+          <span class="label" id="summary-at-label">At</span>
+          <div class="summary-at" id="summary-at" aria-labelledby="summary-at-label"></div>
+          <p class="status one" id="summary-status" role="status"></p>
+        </div>
+      </section>
+
       <section class="card feed" id="feed-card" aria-labelledby="feed-title">
         <div class="card-head">
           <h2 id="feed-title">Feed me</h2>

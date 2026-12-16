@@ -11,6 +11,7 @@ import gunduUrl from "../src-tauri/icons/128x128@2x.png";
 import { findMascotId, GUNDU_JSON } from "./gundu";
 import { governPreview } from "./preview-governor";
 import { initLofiSettings } from "./lofi/settings-section";
+import { initPlannerSettings } from "./planner/settings-section";
 import { CIRCLE_ACTIONS, CIRCLE_NAMES } from "./circle";
 import { getSettings, routeLinksToBrowser, type MascotEl, type SavedMascot, type Settings, type WatchStatus } from "./shared";
 
@@ -679,6 +680,8 @@ document.querySelectorAll<HTMLButtonElement>("[data-wander]").forEach((b) =>
 
 // ---------- Start ----------
 
+const planner = initPlannerSettings();
+
 function apply(s: Settings) {
   const mascotChanged = !settings || s.mascotId !== settings.mascotId;
   settings = s;
@@ -688,6 +691,7 @@ function apply(s: Settings) {
   renderHook();
   renderWatch();
   renderFeed();
+  planner.apply(s);
   // The actions circle and Where it stays. Not while a row is being dragged.
   if (!document.querySelector(".circle-item.dragging")) renderCircle();
 }
@@ -707,7 +711,17 @@ async function main() {
     renderWatch();
   });
   initLofiSettings();
+  await planner.start();
   void loadSaved();
+  // Opened to a section (the tray's Reminders): scroll it into view, then and when asked again.
+  const goTo = (section: string | null) => {
+    const card = section ? document.getElementById(`${section}-card`) : null;
+    if (!card) return;
+    card.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    card.animate([{ boxShadow: "0 0 0 0 rgb(255 90 60 / 0.45)" }, { boxShadow: "0 0 0 6px rgb(255 90 60 / 0)" }], { duration: 900, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  };
+  void invoke<string | null>("settings_section").then((s) => requestAnimationFrame(() => goTo(s))).catch(() => {});
+  await listen<string>("settings:section", (e) => goTo(e.payload));
   // Back in front, perhaps after saving a new mascot on the site: read the list again.
   void win.onFocusChanged(({ payload }) => {
     if (payload) void loadSaved();
