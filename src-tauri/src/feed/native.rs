@@ -14,6 +14,37 @@ use std::path::{Path, PathBuf};
 #[path = "native_mac.rs"]
 mod mac;
 
+/// COM on the calling thread for as long as this is held (Windows): started on creation and
+/// ended on drop when the start counted, so every start has its end on the same thread. Hold
+/// it before any COM or WinRT object of the work, so those are released first.
+#[cfg(windows)]
+pub struct ComScope(bool);
+
+#[cfg(windows)]
+impl ComScope {
+    /// The shared (multithreaded) apartment, which WinRT and Media Foundation work in.
+    pub fn shared() -> Self {
+        // SAFETY: plain COM start; S_OK and S_FALSE both count and are paired on drop.
+        Self(unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) }.is_ok())
+    }
+
+    /// A single threaded apartment, which the shell's objects want.
+    pub fn single() -> Self {
+        // SAFETY: as above.
+        Self(unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED) }.is_ok())
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ComScope {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: pairs with the start that counted, on the same thread.
+            unsafe { windows::Win32::System::Com::CoUninitialize() };
+        }
+    }
+}
+
 /// Lower the calling thread's priority so jobs never fight the mascot or the user's apps.
 pub fn lower_thread_priority() {
     #[cfg(windows)]
@@ -378,7 +409,7 @@ mod win {
     use windows::Storage::StorageFile;
     use windows::Storage::Streams::{DataReader, DataWriter, InMemoryRandomAccessStream};
     use windows::Win32::Foundation::{HWND, MAX_PATH};
-    use windows::Win32::System::Com::{CLSCTX_ALL, CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile, IServiceProvider};
+    use windows::Win32::System::Com::{CLSCTX_ALL, CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, IServiceProvider};
     use windows::Win32::UI::Shell::{
         FOLDERID_SendTo, IFolderView, IShellBrowser, IShellItemArray, IShellLinkW, IShellWindows, IWebBrowserApp, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SIGDN_FILESYSPATH, SVGIO_SELECTION, SWC_DESKTOP,
         SWFO_NEEDDISPATCH, ShellLink, ShellWindows,
@@ -394,6 +425,7 @@ mod win {
     // ----- OCR -----
 
     pub fn ocr(img: &DynamicImage) -> Res<String> {
+        let _com = super::ComScope::shared();
         let err = os_fail("I could not read the text in this picture.");
         let engine = OcrEngine::TryCreateFromUserProfileLanguages().map_err(|_| Fail::Msg("Windows has no language pack for reading text. Add one in Settings, under Language.".into()))?;
         // Very large pictures are scaled down to what the reader accepts; small ones are
@@ -435,6 +467,7 @@ mod win {
     // ----- PDF pages -----
 
     pub fn render_pdf(path: &Path, dpi: f32, limit: Option<u32>, each: &mut dyn FnMut(u32, u32, DynamicImage) -> Res<()>) -> Res<u32> {
+        let _com = super::ComScope::shared();
         let err = os_fail("I could not draw this PDF.");
         let full = std::fs::canonicalize(path)?;
         // Windows wants a plain path here, without the \\?\ prefix canonicalize adds.
@@ -484,7 +517,7 @@ mod win {
         // SAFETY: COM calls on interfaces the shell hands out; every result is checked.
         unsafe {
             // This runs on a short lived thread of its own; a single threaded apartment suits the shell.
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let _com = super::ComScope::single();
             let fg = GetForegroundWindow();
             if fg.is_invalid() {
                 return Vec::new();
@@ -576,7 +609,7 @@ mod win {
         let fail = |_| "I could not add the Send to entry.".to_string();
         // SAFETY: COM calls with valid, nul terminated strings that outlive the calls.
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let _com = super::ComScope::single();
             let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_ALL).map_err(fail)?;
             let exe_w = HSTRING::from(exe.as_os_str());
             if exe_w.len() >= MAX_PATH as usize {
@@ -613,7 +646,7 @@ mod win {
         let link_w = HSTRING::from(link.as_os_str());
         // SAFETY: COM calls with valid, nul terminated strings that outlive the calls.
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let _com = super::ComScope::single();
             let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_ALL).map_err(fail)?;
             let file: IPersistFile = shell.cast().map_err(fail)?;
             if link.exists() {
@@ -642,7 +675,7 @@ mod win {
         use windows::Win32::System::Com::STGM_READ;
         // SAFETY: as above.
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let _com = super::ComScope::single();
             let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_ALL).ok()?;
             let file: IPersistFile = shell.cast().ok()?;
             file.Load(&HSTRING::from(link.as_os_str()), STGM_READ).ok()?;
