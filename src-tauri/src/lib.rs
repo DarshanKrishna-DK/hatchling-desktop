@@ -1,11 +1,13 @@
 //! Hatchling Desktop: a small, transparent, always-on-top window where your Hatchling mascot
 //! lives at the edge of the screen, with a tray (menu bar) icon for everything else.
 
+mod access;
 mod config;
 #[cfg(windows)]
 mod droptarget;
 mod feed;
 mod feeding;
+mod hit;
 mod hook;
 mod workbench;
 mod idle;
@@ -31,8 +33,8 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 /// The mascot naps after this long without keyboard or mouse input anywhere.
 const SLEEP_AFTER_SECS: u64 = 10 * 60;
 const HIDE_FOR: Duration = Duration::from_secs(60 * 60);
-/// The cursor counts as "near" within this many logical pixels of the window.
-const NEAR_PX: f64 = 140.0;
+/// The cursor counts as "near" within this many logical pixels of the mascot.
+const NEAR_PX: f64 = 120.0;
 const PET: &str = "main";
 const SETTINGS: &str = "settings";
 
@@ -52,6 +54,8 @@ const TRAY_MOVES: &[(&str, &str)] = &[
 ];
 
 struct TrayItems {
+    account: MenuItem<Wry>,
+    signout: MenuItem<Wry>,
     stay: CheckMenuItem<Wry>,
     sound: CheckMenuItem<Wry>,
     calm: CheckMenuItem<Wry>,
@@ -132,6 +136,12 @@ struct Settings {
     version: String,
     config_path: String,
     feed: feeding::FeedSettings,
+    /// The name on the signed-in account.
+    account_name: Option<String>,
+    /// The account may hide the "Made with Hatchling" tag. Only the server says so (see access.rs).
+    brand: bool,
+    /// The tag is hidden: the account may, and the switch is on.
+    hide_tag: bool,
 }
 
 fn settings_of(app: &AppHandle) -> Settings {
@@ -154,6 +164,10 @@ fn settings_of(app: &AppHandle) -> Settings {
         version: app.package_info().version.to_string(),
         config_path: st.path.display().to_string(),
         feed: feeding::settings_of(app),
+        account_name: access::account_name(app),
+        brand: access::brand(app),
+        // The switch in config.json does nothing by itself: the signed entitlement must allow it.
+        hide_tag: cfg.hide_tag && access::brand(app),
     }
 }
 
@@ -197,6 +211,38 @@ fn open_link(app: AppHandle, url: String) -> Result<(), String> {
         return Err("Only get-hatchling.com links can be opened.".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Hide or show the "Made with Hatchling" tag. Only for an account the server allows it for.
+#[tauri::command]
+fn set_hide_tag(app: AppHandle, on: bool) -> Result<(), String> {
+    if !access::brand(&app) {
+        return Err("This account cannot hide the tag.".into());
+    }
+    let st = state(&app);
+    st.cfg.lock().unwrap().hide_tag = on;
+    st.save();
+    broadcast_settings(&app);
+    Ok(())
+}
+
+/// The account changed (signed in or out, another plan): the tray and the pages follow.
+pub(crate) fn account_changed(app: &AppHandle) {
+    let name = access::account_name(app);
+    let signed_in = access::signed_in(app);
+    state(app).with_tray(|t| {
+        let text = match &name {
+            Some(n) => format!("Signed in as {n}"),
+            None if signed_in => "Signed in".to_string(),
+            None => "Sign in to Hatchling…".to_string(),
+        };
+        let _ = t.account.set_text(text);
+        let _ = t.account.set_enabled(!signed_in);
+        let _ = t.signout.set_enabled(signed_in);
+    });
+    if access::unlocked(app) {
+        broadcast_settings(app);
+    }
 }
 
 /// Replace the local hook token. Tools that used the old token stop working.
@@ -341,7 +387,7 @@ fn user_idle_seconds() -> u64 {
 }
 
 fn send_move(app: &AppHandle, name: &str) {
-    if state(app).hidden.load(Ordering::SeqCst) {
+    if state(app).hidden.load(Ordering::SeqCst) || !access::unlocked(app) {
         return;
     }
     let _ = app.emit_to(PET, "pet:move", name);
@@ -418,6 +464,11 @@ fn hide_for_an_hour(app: &AppHandle) {
 }
 
 fn show_pet(app: &AppHandle) {
+    // Not signed in on Lifetime: the sign-in window comes instead of the mascot.
+    if !access::unlocked(app) {
+        access::show_gate(app);
+        return;
+    }
     let st = state(app);
     st.hide_gen.fetch_add(1, Ordering::SeqCst);
     st.hidden.store(false, Ordering::SeqCst);
@@ -475,6 +526,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let move_refs: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = moves.iter().map(|m| m as _).collect();
     let pick = Submenu::with_id_and_items(app, "moves", "Pick a move", true, &move_refs)?;
 
+    let name = access::account_name(app);
+    let signed_in = access::signed_in(app);
+    let account_text = match &name {
+        Some(n) => format!("Signed in as {n}"),
+        None if signed_in => "Signed in".to_string(),
+        None => "Sign in to Hatchling…".to_string(),
+    };
+    let account = MenuItem::with_id(app, "account", account_text, !signed_in, None::<&str>)?;
+    let signout = MenuItem::with_id(app, "signout", "Sign out", signed_in, None::<&str>)?;
     let change = MenuItem::with_id(app, "change", "Change mascot…", true, None::<&str>)?;
     let sound = CheckMenuItem::with_id(app, "sound", "Sound", true, cfg.sound, None::<&str>)?;
     let calm = CheckMenuItem::with_id(app, "calm", "Calm mode", true, cfg.calm, None::<&str>)?;
@@ -492,6 +552,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(
         app,
         &[
+            &account,
+            &signout,
+            &PredefinedMenuItem::separator(app)?,
             &change,
             &pick,
             &lofi_player,
@@ -528,13 +591,27 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     }
     builder.build(app)?;
 
-    *state(app).tray.lock().unwrap() = Some(TrayItems { stay, sound, calm, watch, autostart, hide, update });
+    *state(app).tray.lock().unwrap() = Some(TrayItems { account, signout, stay, sound, calm, watch, autostart, hide, update });
     Ok(())
 }
 
 fn on_menu(app: &AppHandle, id: &str) {
     let st = state(app);
     match id {
+        "account" => access::show_gate(app),
+        "signout" => access::sign_out(app),
+        // Closed: everything in the menu but these leads to the sign-in window.
+        _ if !access::unlocked(app) && !matches!(id, "quit" | "update" | "autostart") => {
+            // A check item flipped itself when it was clicked: put it back.
+            let cfg = st.cfg.lock().unwrap().clone();
+            st.with_tray(|t| {
+                let _ = t.stay.set_checked(cfg.stay);
+                let _ = t.sound.set_checked(cfg.sound);
+                let _ = t.calm.set_checked(cfg.calm);
+                let _ = t.watch.set_checked(cfg.watch);
+            });
+            access::show_gate(app);
+        }
         "change" => open_settings(app),
         "watch" => {
             let mut on = false;
@@ -698,7 +775,7 @@ fn spawn_cursor(app: &AppHandle) {
         let mut last: Option<(i32, i32)> = None;
         loop {
             std::thread::sleep(Duration::from_millis(66));
-            if state(&app).hidden.load(Ordering::SeqCst) {
+            if state(&app).hidden.load(Ordering::SeqCst) || !access::unlocked(&app) {
                 continue;
             }
             let Ok(c) = app.cursor_position() else { continue };
@@ -721,16 +798,14 @@ fn spawn_presence(app: &AppHandle) {
         let mut last_sent = Instant::now();
         loop {
             std::thread::sleep(Duration::from_millis(400));
-            if state(&app).hidden.load(Ordering::SeqCst) {
+            if state(&app).hidden.load(Ordering::SeqCst) || !access::unlocked(&app) {
                 continue;
             }
             let Some(win) = pet(&app) else { continue };
             let idle = idle::idle_seconds().map(|s| s >= SLEEP_AFTER_SECS).unwrap_or(false);
             let (mut near, mut moved) = (false, false);
-            if let (Ok(c), Some(p), Ok(f)) = (app.cursor_position(), feeding::box_position(&app, &win), win.scale_factor()) {
-                let s = feeding::box_size(&win);
-                let (left, top) = (p.0 as f64, p.1 as f64);
-                let (right, bottom) = (left + s.0 as f64, top + s.1 as f64);
+            // "Near" is measured from the mascot as it is drawn, not from its whole box.
+            if let (Ok(c), Some((left, top, right, bottom)), Ok(f)) = (app.cursor_position(), hit::mascot_rect(&app, &win), win.scale_factor()) {
                 let dx = (left - c.x).max(0.0).max(c.x - right);
                 let dy = (top - c.y).max(0.0).max(c.y - bottom);
                 near = (dx * dx + dy * dy).sqrt() <= NEAR_PX * f;
@@ -789,6 +864,27 @@ fn start_hook(app: &AppHandle) {
 
 // ---------- App ----------
 
+/// Every command a page calls passes here first. While the gate is closed only signing in
+/// works (see `access::allows`), whatever a page asks for. Commands of plugins (windows,
+/// events) do not pass here: the capability file limits those, and `access::spawn` hides the
+/// mascot's window again if something shows it while the gate is closed.
+fn gated<F>(inner: F) -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 'static
+where
+    F: Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 'static,
+{
+    move |invoke| {
+        let allowed = {
+            let webview = invoke.message.webview_ref();
+            access::allows(access::unlocked(webview.app_handle()), invoke.message.command())
+        };
+        if !allowed {
+            invoke.resolver.reject("Sign in to use Hatchling Desktop.");
+            return true;
+        }
+        inner(invoke)
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -797,6 +893,9 @@ pub fn run() {
         // Files named on the command line (Send to on Windows) are fed to the mascot.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             show_pet(app);
+            if !access::unlocked(app) {
+                return; // the sign-in window is up; nothing else works until the gate opens
+            }
             if args.iter().any(|a| a == "--settings") {
                 open_settings(app);
             }
@@ -815,7 +914,17 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(gated(tauri::generate_handler![
+            access::access_state,
+            access::access_sign_in,
+            access::access_cancel,
+            access::access_sign_out,
+            access::access_switch,
+            access::access_recheck,
+            access::access_mascots,
+            hit::set_hit_mask,
+            hit::drag_started,
+            set_hide_tag,
             get_settings,
             set_mascot,
             open_link,
@@ -860,7 +969,7 @@ pub fn run() {
             lofi::lofi_write_wav,
             lofi::media_watch,
             lofi::media_control
-        ])
+        ]))
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -886,14 +995,22 @@ pub fn run() {
             });
 
             let handle = app.handle().clone();
+            // Who is signed in, from the keychain, before any window shows.
+            access::init(&handle);
             app.manage(feeding::FeedState::new(&handle));
             feeding::init_window(&handle);
             place_pet(&handle, false);
-            if let Some(win) = pet(&handle) {
-                let _ = win.show();
+            if access::unlocked(&handle) {
+                if let Some(win) = pet(&handle) {
+                    let _ = win.show();
+                }
+            } else {
+                access::show_gate(&handle);
             }
             lofi::setup(&handle);
             build_tray(&handle)?;
+            hit::spawn(&handle);
+            access::spawn(&handle);
             start_hook(&handle);
             spawn_presence(&handle);
             spawn_cursor(&handle);
@@ -912,7 +1029,7 @@ pub fn run() {
                     let _ = watch_app.emit_to(SETTINGS, "watch:status", s);
                 }
             });
-            if std::env::args().any(|a| a == "--settings") {
+            if std::env::args().any(|a| a == "--settings") && access::unlocked(&handle) {
                 open_settings(&handle);
             }
             Ok(())
@@ -930,6 +1047,7 @@ pub fn run() {
                         }
                         save_soon(app);
                     }
+                    hit::window_moved(app);
                     lofi::pet_moved(app);
                 }
                 // Another screen, another scale: cut the window to shape again.

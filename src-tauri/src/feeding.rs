@@ -117,6 +117,16 @@ fn stage_now(app: &AppHandle) -> Stage {
     app.try_state::<FeedState>().and_then(|s| s.stage.lock().ok().map(|g| g.0)).unwrap_or(Stage::Box)
 }
 
+/// How much of the stage shows now, and the rectangles of `Stage::Parts` (logical pixels in the window).
+pub fn stage_and_parts(app: &AppHandle) -> (Stage, Vec<[f64; 4]>) {
+    app.try_state::<FeedState>().and_then(|s| s.stage.lock().ok().map(|g| g.clone())).unwrap_or((Stage::Box, Vec::new()))
+}
+
+/// A file is being dragged somewhere on screen, and it is not one of our own result cards.
+pub fn file_drag_in_progress(app: &AppHandle) -> bool {
+    native::drag_in_progress() && !app.try_state::<FeedState>().is_some_and(|s| s.dragging_out.load(Ordering::SeqCst))
+}
+
 /// Where the box sits inside the window, in physical pixels.
 pub fn box_offset(app: &AppHandle, win: &WebviewWindow) -> (i32, i32) {
     let f = win.scale_factor().unwrap_or(1.0);
@@ -573,6 +583,9 @@ pub fn on_exit(app: &AppHandle) {
 /// The shortcut was pressed, or the app was started again while it runs. With files selected
 /// in Explorer or Finder, the mascot eats them. With nothing selected it comes over and asks.
 pub fn call(app: &AppHandle, launched: bool) {
+    if !crate::access::unlocked(app) {
+        return crate::access::show_gate(app);
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         let picked = native::selected_files();
@@ -645,6 +658,9 @@ pub fn feed_files(app: &AppHandle, files: Vec<PathBuf>, source: &'static str) {
     if files.is_empty() {
         return;
     }
+    if !crate::access::unlocked(app) {
+        return crate::access::show_gate(app);
+    }
     crate::show_pet(app);
     let fed = Fed { paths: files.iter().map(|p| p.display().to_string()).collect(), source };
     let fs = feed_state(app);
@@ -675,7 +691,7 @@ pub fn files_from_args(args: &[String], cwd: Option<&str>) -> Vec<PathBuf> {
 /// Development builds only: `--feed-dev=<word>` drives the mascot's feed states by hand, for
 /// screenshots (see src/feed.ts).
 pub fn dev_command(app: &AppHandle, args: &[String]) {
-    if !cfg!(debug_assertions) {
+    if !cfg!(debug_assertions) || !crate::access::unlocked(app) {
         return;
     }
     for a in args {

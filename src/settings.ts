@@ -7,11 +7,12 @@ import "./styles/settings.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import gunduUrl from "../src-tauri/icons/128x128@2x.png";
 import { findMascotId, GUNDU_JSON } from "./gundu";
 import { governPreview } from "./preview-governor";
 import { initLofiSettings } from "./lofi/settings-section";
 import { CIRCLE_ACTIONS, CIRCLE_NAMES } from "./circle";
-import { getSettings, routeLinksToBrowser, type MascotEl, type Settings, type WatchStatus } from "./shared";
+import { getSettings, routeLinksToBrowser, type MascotEl, type SavedMascot, type Settings, type WatchStatus } from "./shared";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -127,6 +128,103 @@ gunduBtn.addEventListener("click", async () => {
   await invoke("set_mascot", { id: null });
   setStatus("Gundu is back on your desktop.", "ok");
 });
+
+// ---------- Your saved mascots ----------
+// The list comes from your account on get-hatchling.com each time the window opens.
+
+const savedBox = $<HTMLDivElement>("saved");
+const savedStatus = $<HTMLParagraphElement>("saved-status");
+let saved: SavedMascot[] | null = null;
+let savedAt = 0;
+let choosing = false;
+
+function savedTile(id: string | null, name: string, thumbnail: string | null) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "saved-item";
+  const on = (settings.mascotId ?? null) === id;
+  b.setAttribute("aria-pressed", String(on));
+  b.title = on ? `${name} is on your desktop` : `Use ${name}`;
+  const pic = document.createElement("span");
+  pic.className = "saved-pic";
+  // A picture this small is an empty one (saved before the mascot had drawn): show the letter.
+  if (thumbnail && (!thumbnail.startsWith("data:") || thumbnail.length > 6000)) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.decoding = "async";
+    img.src = thumbnail;
+    pic.append(img);
+  } else {
+    pic.textContent = name.trim().charAt(0).toUpperCase() || "M";
+  }
+  const label = document.createElement("span");
+  label.className = "saved-name";
+  label.textContent = name;
+  b.append(pic, label);
+  b.addEventListener("click", () => void chooseSaved(id, name));
+  return b;
+}
+
+function renderSaved() {
+  if (!settings) return;
+  savedBox.replaceChildren(savedTile(null, "Gundu", gunduUrl), ...(saved ?? []).map((m) => savedTile(m.id, m.name, m.thumbnail)));
+}
+
+async function chooseSaved(id: string | null, name: string) {
+  if (choosing || (settings.mascotId ?? null) === id) return;
+  choosing = true;
+  input.value = "";
+  previewId = null;
+  useBtn.disabled = true;
+  try {
+    await invoke("set_mascot", { id });
+    setStatus(DEFAULT_STATUS);
+    savedStatus.dataset.kind = "ok";
+    savedStatus.textContent = `${name} is on your desktop.`;
+  } catch (err) {
+    savedStatus.dataset.kind = "error";
+    savedStatus.textContent = String(err);
+  } finally {
+    choosing = false;
+  }
+}
+
+async function loadSaved() {
+  if (performance.now() - savedAt < 20_000 && saved) return;
+  savedAt = performance.now();
+  if (!saved) {
+    savedStatus.dataset.kind = "busy";
+    savedStatus.textContent = "Loading your mascots…";
+  }
+  try {
+    saved = await invoke<SavedMascot[]>("access_mascots");
+    savedStatus.dataset.kind = "info";
+    savedStatus.textContent = saved.length ? "" : "Mascots you save on get-hatchling.com show up here.";
+  } catch (err) {
+    savedStatus.dataset.kind = "error";
+    savedStatus.textContent = String(err);
+  }
+  renderSaved();
+}
+
+// ---------- Account ----------
+
+const hideTag = $<HTMLButtonElement>("hide-tag");
+
+function renderAccount() {
+  $("account-line").textContent = settings.accountName ? `Signed in as ${settings.accountName}.` : "Signed in.";
+  // The switch is here only when the server says this account may hide the tag.
+  $("hide-tag-row").hidden = !settings.brand;
+  hideTag.setAttribute("aria-checked", String(settings.hideTag));
+}
+
+hideTag.addEventListener("click", () => {
+  const on = hideTag.getAttribute("aria-checked") !== "true";
+  hideTag.setAttribute("aria-checked", String(on));
+  void invoke("set_hide_tag", { on }).catch(() => renderAccount());
+});
+
+$<HTMLButtonElement>("sign-out").addEventListener("click", () => void invoke("access_sign_out"));
 
 // ---------- Moves ----------
 
@@ -585,6 +683,8 @@ function apply(s: Settings) {
   const mascotChanged = !settings || s.mascotId !== settings.mascotId;
   settings = s;
   if (mascotChanged && !previewId) showInPreview(s.mascotId);
+  renderSaved();
+  renderAccount();
   renderHook();
   renderWatch();
   renderFeed();
@@ -607,6 +707,11 @@ async function main() {
     renderWatch();
   });
   initLofiSettings();
+  void loadSaved();
+  // Back in front, perhaps after saving a new mascot on the site: read the list again.
+  void win.onFocusChanged(({ payload }) => {
+    if (payload) void loadSaved();
+  });
   // Show the window once it has drawn, so it never flashes an empty frame.
   requestAnimationFrame(() => {
     void win

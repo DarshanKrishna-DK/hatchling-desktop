@@ -24,6 +24,9 @@ pub struct Config {
     pub watch: bool,
     /// Last window position in physical pixels.
     pub position: Option<(i32, i32)>,
+    /// Hide the "Made with Hatchling" tag. Does nothing unless the signed-in account may
+    /// (the server says so in the signed entitlement, see access.rs).
+    pub hide_tag: bool,
     /// Stay here: the mascot never walks.
     pub stay: bool,
     /// How much it strolls when it may: "never", "sometimes" or "often".
@@ -67,6 +70,7 @@ impl Default for Config {
             calm: false,
             watch: false,
             position: None,
+            hide_tag: false,
             stay: false,
             wander: "sometimes".into(),
             home: None,

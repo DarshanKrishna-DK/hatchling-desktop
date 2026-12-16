@@ -32,8 +32,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { currentMonitor, cursorPosition, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { initFeed } from "./feed";
+import { createHitMask } from "./hit";
 import { GUNDU_JSON } from "./gundu";
-import { getSettings, LOOPS, prefersReducedMotion, routeLinksToBrowser, type MascotEl, type Settings } from "./shared";
+import { getSettings, LOOPS, prefersReducedMotion, routeLinksToBrowser, type AccessView, type MascotEl, type Settings } from "./shared";
 import { createSfx, type SfxName } from "./sfx/sfx";
 import { startLofi, type LofiHandle } from "./lofi/controller";
 
@@ -81,16 +82,44 @@ async function boxPos() {
   return { x: p.x + Math.round(off.x * dpr()), y: p.y + Math.round(off.y * dpr()) };
 }
 
-/** Until when a move of the window is our own doing, not the user dragging it. */
-let selfMoveUntil = 0;
-
 function setBoxPos(x: number, y: number) {
-  selfMoveUntil = performance.now() + 600;
   // The same whole-pixel offset as boxPos, so reading a place and setting it back never creeps.
   return win.setPosition(new PhysicalPosition(Math.round(x) - Math.round(off.x * dpr()), Math.round(y) - Math.round(off.y * dpr())));
 }
 
 const boxSize = () => ({ width: Math.round(BOX.width * dpr()), height: Math.round(BOX.height * dpr()) });
+
+// ---------- Where the mascot can be touched ----------
+// Only the mascot as it is drawn, and its badge, take the mouse (see hit.ts and hit.rs). The
+// shape is read again while the mascot moves: often while the cursor is close, seldom otherwise.
+
+const hit = createHitMask(el, BOX, () => off);
+let hitTimer = 0;
+let hitDue = 0;
+/** The cursor is within reach of the box, so the shape has to keep up with the moves. */
+let cursorClose = false;
+/** The cursor is on the mascot itself (the app follows it, see `pet:over`). */
+let overNow = false;
+
+function hitTick() {
+  hitTimer = 0;
+  if (hidden) return;
+  hit.refresh();
+  // Holding still: the shape just read stays right until the next move.
+  if (mode === "live" || mode === "low") hitSoon(cursorClose ? 110 : 1500);
+}
+
+/** Read the shape again in `ms`, or sooner if that is already planned. */
+function hitSoon(ms: number) {
+  const due = performance.now() + ms;
+  if (hitTimer && hitDue <= due) return;
+  window.clearTimeout(hitTimer);
+  hitDue = due;
+  hitTimer = window.setTimeout(hitTick, ms);
+}
+
+/** Is this point of the page on the mascot or its badge? */
+const onMascot = (clientX: number, clientY: number) => hit.test(clientX - off.x, clientY - off.y);
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -145,6 +174,8 @@ function setMode(next: Mode) {
   window.clearTimeout(lowTimer);
   window.clearTimeout(stillTimer);
   lowTimer = 0;
+  // Moving: keep reading the shape. Settled: read the pose it holds, once the frame is drawn.
+  if (next !== "off") hitSoon(next === "still" ? 40 : cursorClose ? 110 : 600);
   if (!s) return;
   if (next === "live") {
     s.start();
@@ -283,14 +314,15 @@ function goToSleep(asked = false) {
   bump(1800);
 }
 
-/** True when the cursor is within the "near" distance the app uses (140 logical px of the box). */
+/** True when the cursor is within the "near" distance the app uses (120 logical px of the mascot as it is drawn). */
 async function cursorNear() {
   const [c, p] = await Promise.all([cursorPosition().catch(() => null), boxPos().catch(() => null)]);
   if (!c || !p) return false;
-  const s = boxSize();
-  const dx = Math.max(p.x - c.x, 0, c.x - (p.x + s.width));
-  const dy = Math.max(p.y - c.y, 0, c.y - (p.y + s.height));
-  return Math.hypot(dx, dy) <= 140 * dpr();
+  const b = hit.bounds() ?? { left: 0, top: 0, right: BOX.width, bottom: BOX.height };
+  const f = dpr();
+  const dx = Math.max(p.x + b.left * f - c.x, 0, c.x - (p.x + b.right * f));
+  const dy = Math.max(p.y + b.top * f - c.y, 0, c.y - (p.y + b.bottom * f));
+  return Math.hypot(dx, dy) <= 120 * f;
 }
 
 function wake() {
@@ -408,7 +440,12 @@ async function walkTo(targetX: number, opts: { targetY?: number; endFacing?: num
 /** Stay here: no walking at all. */
 let stay = false;
 let wander: Settings["wander"] = "sometimes";
-/** Where the user put the mascot (corner of its box, physical pixels). Every stroll and trip ends here. */
+/**
+ * Where the user put the mascot (corner of its box, physical pixels). Every stroll and trip ends here.
+ * It changes in two ways only: the user drags the mascot and lets go (`pet:dropped`, see hit.rs),
+ * or turns on Stay here. Never because the window moved: the app moves it too (walks, stepping
+ * aside, coming when called), and a late message about such a move once passed for a drag.
+ */
 let homeSpot: { x: number; y: number } | null = null;
 
 function setHome(p: { x: number; y: number }) {
@@ -797,16 +834,21 @@ function lookAhead() {
 /** The cursor moved to `c` (physical pixels, anywhere on the screen). */
 function onCursor(c: { x: number; y: number }) {
   lastCursor = c;
+  if (!boxAt) return void boxPos().then((p) => (boxAt = p));
+  const size = boxSize();
+  // Close to the box: the shape that takes the mouse has to follow the mascot's moves.
+  const reach = 90 * dpr();
+  const close = c.x > boxAt.x - reach && c.x < boxAt.x + size.width + reach && c.y > boxAt.y - reach && c.y < boxAt.y + size.height + reach;
+  if (close && !cursorClose) hitSoon(0);
+  cursorClose = close;
   if (!mayFollow()) return;
   const s = stage();
   if (!s?.setLookTarget || !s.camera || !s.mascot) return;
-  if (!boxAt) return void boxPos().then((p) => (boxAt = p));
-  const size = boxSize();
   // From the mascot's face to the cursor, in logical pixels.
   let dx = (c.x - (boxAt.x + size.width / 2)) / dpr();
   let dy = (c.y - (boxAt.y + size.height * 0.4)) / dpr();
-  const over = Math.abs(dx) < 70 && Math.abs(dy) < 90;
-  onHover(over);
+  // On the mascot itself, as the app sees it (the drawn shape, not a box around the face).
+  const over = overNow;
   // Calm mode: a glance with the eyes, no turning.
   if (calm) {
     const far = Math.hypot(dx, dy) || 1;
@@ -861,8 +903,19 @@ el.addEventListener("pointerdown", (ev) => {
   const e = ev as PointerEvent;
   if (e.button !== 0 || feeding) return;
   if (e.composedPath().some((n) => n instanceof HTMLAnchorElement)) return; // the badge is a link
+  // Beside the mascot, inside its box: not a click on it. (On Windows such a click never gets
+  // here, it goes to the app behind; this is for the moment between two looks, and for macOS.)
+  if (!onMascot(e.clientX, e.clientY)) return;
   down = { x: e.screenX, y: e.screenY };
   dragging = false;
+});
+
+// The grab hand shows on the mascot only.
+el.addEventListener("pointermove", (ev) => {
+  const e = ev as PointerEvent;
+  if (down || dragging || feeding) return;
+  const cursor = onMascot(e.clientX, e.clientY) ? "" : "default";
+  if (el.style.cursor !== cursor) el.style.cursor = cursor;
 });
 
 window.addEventListener("pointermove", (e) => {
@@ -872,17 +925,22 @@ window.addEventListener("pointermove", (e) => {
     dragging = true;
     walking?.cancel();
     lookAhead();
-    void win.startDragging().finally(async () => {
-      dragging = false;
-      boxAt = null;
-      // Dropped somewhere new while watching: that is the new seat.
-      if (watchPhase === "watching" && seat) {
-        const p = await boxPos();
-        seat = { x: p.x, y: p.y };
-      }
-    });
+    // The app follows the drag and says when the mascot is let go (`pet:dropped`).
+    void invoke("drag_started").catch(() => {});
+    void win.startDragging().catch(() => (dragging = false));
   }
 });
+
+/** The user let go of the mascot here (corner of its box, physical pixels). */
+function onDropped(p: { x: number; y: number }) {
+  if (!dragging) return;
+  dragging = false;
+  boxAt = null;
+  if (feeding) return;
+  // Dropped somewhere new while watching: that is the new seat. Else it is home from now on.
+  if (watchPhase === "watching" && seat) seat = { x: p.x, y: p.y };
+  else if (watchPhase === "off") setHome(p);
+}
 
 window.addEventListener("pointerup", () => {
   // A press and release without moving is a click: it opens the actions circle.
@@ -903,9 +961,9 @@ let leftAt = -Infinity;
 let greeted = false;
 
 /**
- * The pointer came onto the mascot (`over`) or went away. Read from the cursor the app follows
- * anywhere on the screen, not from pointer events: the window is cut to the mascot's shape, and
- * the page is not told when the pointer leaves the shape, so it would wave only once.
+ * The pointer came onto the mascot (`over`) or went away. The app says so (`pet:over`): it
+ * follows the cursor anywhere on the screen and knows the mascot's drawn shape. Pointer events
+ * cannot tell: off the mascot the window lets the mouse through, and the page hears nothing.
  */
 function onHover(over: boolean) {
   if (!over) {
@@ -923,6 +981,7 @@ function onHover(over: boolean) {
 // Right click: the mini player.
 window.addEventListener("contextmenu", (e) => {
   e.preventDefault();
+  if (e.target === el && !onMascot(e.clientX, e.clientY)) return;
   lofi?.togglePlayer();
 });
 routeLinksToBrowser(document);
@@ -965,6 +1024,8 @@ el.addEventListener("hatchling:ready", () => {
   }
   if (watchPhase === "watching") watchLoop();
   bump(2500);
+  // The new mascot fades in and its badge settles under its feet: read its shape as it does.
+  for (const ms of [300, 900, 1800]) window.setTimeout(() => hit.refresh(), ms);
 });
 
 el.addEventListener("hatchling:error", () => {
@@ -1004,6 +1065,11 @@ function applySettings(s: Settings, first = false) {
     if (!first && !feeding) void boxPos().then(setHome);
   }
   sfx.setMuted(!s.sound);
+  // The "Made with Hatchling" tag, for the one account that may hide it (the app decides).
+  if (document.documentElement.hasAttribute("data-hide-tag") !== s.hideTag) {
+    document.documentElement.toggleAttribute("data-hide-tag", s.hideTag);
+    hitSoon(60);
+  }
   if (first || s.mascotId !== currentId) showMascot(s.mascotId);
   if (calmChanged && calm) walking?.cancel();
   if (first || calmChanged) scheduleLife();
@@ -1071,7 +1137,21 @@ const feed = initFeed({
   },
 });
 
+/**
+ * Wait until the app says the gate is open: somebody on Lifetime is signed in. Until then this
+ * page stays empty, and the app refuses every command it could send anyway (see access.rs).
+ */
+async function whenOpen() {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  const heard = (v: AccessView) => v.status === "open" && open();
+  await listen<AccessView>("access:state", (e) => heard(e.payload));
+  heard(await invoke<AccessView>("access_state"));
+  await opened;
+}
+
 async function main() {
+  await whenOpen();
   // Where the box sits inside the window (fixed on Windows; it changes with the stage elsewhere).
   const [ox, oy] = await invoke<[number, number]>("feed_stage", { mode: "box" });
   setOffset(ox, oy);
@@ -1094,10 +1174,17 @@ async function main() {
   });
   await listen<string>("pet:move", (e) => doMove(e.payload));
   await listen<{ x: number; y: number }>("pet:cursor", (e) => onCursor(e.payload));
+  await listen<boolean>("pet:over", (e) => {
+    overNow = e.payload;
+    onHover(overNow);
+    // Looking at the cursor changes when it comes onto the mascot: work it out again.
+    if (lastCursor) onCursor(lastCursor);
+  });
   await listen<WatchMsg>("pet:watch", (e) => onWatch(e.payload));
   await listen<boolean>("pet:visibility", (e) => {
     hidden = !e.payload;
     if (hidden) {
+      dragging = false;
       walking?.cancel();
       feed.abandon();
       setMode("off");
@@ -1121,17 +1208,12 @@ async function main() {
     if (idle && !asleep) return goToSleep();
     if (near && !asleep) breathe(LOW_HOLD_AWAKE);
   });
-  // The user dragged the mascot somewhere: that spot is home from now on.
-  let homeTimer = 0;
+  // The user dragged the mascot somewhere and let go: that spot is home from now on.
+  await listen<{ x: number; y: number }>("pet:dropped", (e) => onDropped(e.payload));
   await win.onMoved(() => {
     boxAt = null;
-    if (walking || feeding || watchPhase !== "off" || performance.now() < selfMoveUntil) return;
-    window.clearTimeout(homeTimer);
-    homeTimer = window.setTimeout(() => {
-      if (walking || feeding || watchPhase !== "off" || performance.now() < selfMoveUntil) return;
-      void boxPos().then(setHome);
-    }, 700);
   });
+  // The very first start: where it stands is home.
   if (!homeSpot) void boxPos().then(setHome);
   await feed.listen();
 }

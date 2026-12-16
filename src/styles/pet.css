@@ -36,3 +36,8 @@ hatchling-mascot:active {
   cursor: grabbing;
 }
 
+
+/* The "Made with Hatchling" tag, hidden for the one account that may (see access.rs). */
+:root[data-hide-tag] hatchling-mascot::part(badge) {
+  display: none;
+}

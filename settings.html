@@ -25,8 +25,14 @@
           <hatchling-mascot id="preview" size="150" state="idle" orbit="false" sound="off"></hatchling-mascot>
         </div>
 
+        <div class="saved-block">
+          <span class="label" id="saved-label">Your mascots</span>
+          <div class="saved" id="saved" role="group" aria-labelledby="saved-label" aria-describedby="saved-status"></div>
+          <p class="status" id="saved-status" role="status"></p>
+        </div>
+
         <form class="pick" id="pick" novalidate>
-          <label for="mascot-input">Mascot id or link</label>
+          <label for="mascot-input">Or a mascot id or link</label>
           <input
             id="mascot-input"
             name="mascot"
@@ -44,6 +50,28 @@
           </div>
         </form>
         <p class="note">Mascots on the Free plan show the Hatchling mark and badge, just as they do on the web. <button type="button" class="link" data-href="https://get-hatchling.com/pricing">See plans</button></p>
+      </section>
+
+      <section class="card" id="account-card" aria-labelledby="account-title">
+        <div class="card-head">
+          <h2 id="account-title">Account</h2>
+          <p class="pill"><span class="pill-label">Plan</span> <strong>Lifetime</strong></p>
+        </div>
+        <div class="account-row">
+          <p class="body" id="account-line">Signed in.</p>
+          <button type="button" class="btn small" id="sign-out">Sign out</button>
+        </div>
+        <button type="button" class="link" data-href="https://get-hatchling.com/dashboard/desktop">See your signed-in devices</button>
+
+        <div class="switch-row" id="hide-tag-row" hidden>
+          <div class="switch-copy">
+            <span class="switch-label" id="hide-tag-label">Hide the Made with Hatchling tag</span>
+            <span class="switch-hint" id="hide-tag-hint">Only your account has this switch. Gundu shows without the tag under its feet.</span>
+          </div>
+          <button type="button" class="switch" id="hide-tag" role="switch" aria-checked="false" aria-labelledby="hide-tag-label" aria-describedby="hide-tag-hint">
+            <span class="knob" aria-hidden="true"></span>
+          </button>
+        </div>
       </section>
 
       <section class="card" id="circle-card" aria-labelledby="circle-title">
