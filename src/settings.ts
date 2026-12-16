@@ -579,7 +579,6 @@ document.querySelectorAll<HTMLButtonElement>("[data-wander]").forEach((b) =>
 function apply(s: Settings) {
   const mascotChanged = !settings || s.mascotId !== settings.mascotId;
   settings = s;
-  $("version").textContent = `Version ${s.version}`;
   if (mascotChanged && !previewId) showInPreview(s.mascotId);
   renderHook();
   renderWatch();

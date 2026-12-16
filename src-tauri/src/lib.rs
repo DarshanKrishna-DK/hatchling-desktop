@@ -624,9 +624,8 @@ fn check_for_update(app: &AppHandle, by_user: bool) {
     });
     match result {
         Ok(Some(update)) => {
-            let text = format!("Install version {} and restart", update.version);
             *state(app).pending_update.lock().unwrap() = Some(update);
-            set_update_text(app, &text, true);
+            set_update_text(app, "Install the update and restart", true);
         }
         Ok(None) if by_user => flash_update_text(app, "You have the latest version"),
         Err(_) if by_user => flash_update_text(app, "Could not check for updates"),
