@@ -1208,7 +1208,7 @@ mod tests {
 
     #[test]
     fn a_closed_gate_refuses_everything_but_signing_in() {
-        for cmd in ["get_settings", "feed_stage", "feed_run", "set_mascot", "play_move", "bench_start", "lofi_player", "set_hit_mask", "set_hide_tag", "access_mascots", "new_hook_token"] {
+        for cmd in ["get_settings", "feed_stage", "feed_run", "set_mascot", "play_move", "bench_start", "lofi_player", "set_hit_mask", "set_hide_tag", "access_mascots", "new_hook_token", "lofi_player_open"] {
             assert!(!allows(false, cmd), "{cmd}");
             assert!(allows(true, cmd));
         }

@@ -354,7 +354,13 @@ pub fn feed_drag_out(app: AppHandle, window: WebviewWindow, paths: Vec<String>, 
 /// Show more or less of the stage. Returns where the box sits inside the window now.
 #[tauri::command]
 pub fn feed_stage(app: AppHandle, mode: Stage, parts: Option<Vec<[f64; 4]>>) -> (f64, f64) {
-    apply_stage(&app, mode, parts.unwrap_or_default())
+    let was = stage_and_parts(&app).0;
+    let at = apply_stage(&app, mode, parts.unwrap_or_default());
+    // The music player moves aside while the circle or a card is up, and comes back after.
+    if (was == Stage::Box) != (mode == Stage::Box) {
+        crate::lofi::stage_changed(&app);
+    }
+    at
 }
 
 /// The mascot window is listening. Returns files that arrived before it was.

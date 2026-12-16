@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use tauri::menu::{IsMenuItem, MenuItem, PredefinedMenuItem, Submenu};
@@ -26,6 +27,11 @@ const PLAYER_W: f64 = 372.0;
 const PLAYER_H: f64 = 520.0;
 /// How far the player overlaps the mascot window, so the two read as one thing.
 const OVERLAP: f64 = 30.0;
+/// While the mascot shows its circle or a card above it, the player moves aside: its near edge
+/// this far from the middle of the mascot (logical pixels), clear of the widest circle (feed.ts).
+const BESIDE: f64 = 232.0;
+/// How long the player takes to glide aside and back.
+const GLIDE: Duration = Duration::from_millis(220);
 const POLL: Duration = Duration::from_secs(2);
 /// A saved track is a few tens of megabytes; refuse anything far beyond that.
 const MAX_WAV: usize = 400 * 1024 * 1024;
@@ -37,11 +43,13 @@ pub struct State {
     media: Mutex<Option<Sender<Msg>>>,
     /// Height of the player window in logical pixels (the page reports its card's height).
     height: Mutex<f64>,
+    /// Bumps with every move of the player, so an older glide stops.
+    moves: AtomicU64,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { save_path: Mutex::new(None), closed_at: Mutex::new(None), media: Mutex::new(None), height: Mutex::new(PLAYER_H) }
+        Self { save_path: Mutex::new(None), closed_at: Mutex::new(None), media: Mutex::new(None), height: Mutex::new(PLAYER_H), moves: AtomicU64::new(0) }
     }
 }
 
@@ -123,8 +131,10 @@ pub fn open_player(app: &AppHandle, open: Option<bool>) {
         }
         return;
     }
+    // The mascot stays out with the player until it closes (feed.ts).
+    let _ = app.emit_to(PET, "lofi:player", true);
     if let Some(w) = existing {
-        place_player(app, &w);
+        place_player(app, &w, false);
         let _ = w.show();
         let _ = w.set_focus();
         return;
@@ -144,7 +154,14 @@ pub fn open_player(app: &AppHandle, open: Option<bool>) {
         .focused(true)
         .build();
     if let Ok(w) = built {
-        place_player(app, &w);
+        // Gone, however it went (its own close button, Esc, a click on the mascot): say so.
+        let handle = app.clone();
+        w.on_window_event(move |e| {
+            if matches!(e, tauri::WindowEvent::Destroyed) {
+                let _ = handle.emit_to(PET, "lofi:player", false);
+            }
+        });
+        place_player(app, &w, false);
         // The page shows the window once it has drawn. This is the fallback.
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(1500));
@@ -156,43 +173,102 @@ pub fn open_player(app: &AppHandle, open: Option<bool>) {
     }
 }
 
-/// Where the player sits: centred over the mascot, or under it when there is no room above,
-/// and never off the screen.
-/// `height` is the player window's height in logical pixels.
+/// A rectangle on screen in physical pixels: x, y, width, height.
+type Rect = (i32, i32, i32, i32);
+
+/// Where the player sits, for the mascot's box `b` on the work area `wa`, with the player `w`
+/// by `h` physical pixels. Centred over the mascot, or under it when there is no room above,
+/// and never off the screen. With `beside` (the mascot shows its circle or a card above it),
+/// to the right of the mascot, or to its left, clear of what it shows; above or below only
+/// when neither side has room.
+fn spot(b: Rect, wa: Rect, scale: f64, w: i32, h: i32, beside: bool) -> (i32, i32, &'static str) {
+    let (min_x, max_x) = (wa.0, (wa.0 + wa.2 - w).max(wa.0));
+    let (top, bottom) = (wa.1, wa.1 + wa.3);
+    let middle = b.0 + b.2 / 2;
+    if beside {
+        let reach = (BESIDE * scale).round() as i32;
+        let y = (b.1 + b.3 - h).clamp(top, (bottom - h).max(top));
+        if middle + reach + w <= wa.0 + wa.2 {
+            return (middle + reach, y, "beside");
+        }
+        if middle - reach - w >= wa.0 {
+            return (middle - reach - w, y, "beside");
+        }
+    }
+    let overlap = (OVERLAP * scale) as i32;
+    let x = (middle - w / 2).clamp(min_x, max_x);
+    let above = b.1 - h + overlap;
+    let below = b.1 + b.3 - overlap;
+    if above >= top {
+        (x, above, "above")
+    } else if below + h <= bottom {
+        (x, below, "below")
+    } else {
+        // No room on either side (a tall player, a mascot in the middle of a small screen):
+        // stay on the screen, at its top, and cover a little more of the mascot.
+        (x, top, "above")
+    }
+}
+
+/// Where the player goes now. `height` is the player window's height in logical pixels.
 fn placement(app: &AppHandle, height: f64) -> Option<(PhysicalPosition<i32>, &'static str)> {
     let pet = app.get_webview_window(PET)?;
     // The mascot's box, which on Windows is smaller than its window (see feeding.rs).
     let (bx, by) = crate::feeding::box_position(app, &pet)?;
     let (bw, bh) = crate::feeding::box_size(&pet);
-    let (pos, size) = (PhysicalPosition::new(bx, by), tauri::PhysicalSize::new(bw.max(0) as u32, bh.max(0) as u32));
     let mon = pet.current_monitor().ok().flatten().or_else(|| pet.primary_monitor().ok().flatten())?;
     let wa = mon.work_area();
     let scale = mon.scale_factor();
     let (w, h) = ((PLAYER_W * scale).round() as i32, (height * scale).round() as i32);
-    let overlap = (OVERLAP * scale) as i32;
-    let min_x = wa.position.x;
-    let max_x = (wa.position.x + wa.size.width as i32 - w).max(min_x);
-    let x = (pos.x + size.width as i32 / 2 - w / 2).clamp(min_x, max_x);
-    let above = pos.y - h + overlap;
-    let below = pos.y + size.height as i32 - overlap;
-    let bottom = wa.position.y + wa.size.height as i32;
-    if above >= wa.position.y {
-        Some((PhysicalPosition::new(x, above), "above"))
-    } else if below + h <= bottom {
-        Some((PhysicalPosition::new(x, below), "below"))
-    } else {
-        // No room on either side (a tall player, a mascot in the middle of a small screen):
-        // stay on the screen, at its top, and cover a little more of the mascot.
-        Some((PhysicalPosition::new(x, wa.position.y), "above"))
-    }
+    let beside = crate::feeding::stage_and_parts(app).0 != crate::feeding::Stage::Box;
+    let area = (wa.position.x, wa.position.y, wa.size.width as i32, wa.size.height as i32);
+    let (x, y, side) = spot((bx, by, bw.max(0), bh.max(0)), area, scale, w, h, beside);
+    Some((PhysicalPosition::new(x, y), side))
 }
 
-fn place_player(app: &AppHandle, player: &WebviewWindow) -> &'static str {
-    let height = *app.state::<State>().height.lock().unwrap();
-    let Some((pos, side)) = placement(app, height) else { return "above" };
-    let _ = player.set_position(pos);
+/// Put the player in its place. `glide`: ease there instead of jumping (it moves aside for a
+/// card, or comes back); otherwise it follows the mascot at once (a drag, a hop).
+fn place_player(app: &AppHandle, player: &WebviewWindow, glide: bool) -> &'static str {
+    let st = app.state::<State>();
+    let height = *st.height.lock().unwrap();
+    let Some((to, side)) = placement(app, height) else { return "above" };
+    let ticket = st.moves.fetch_add(1, Ordering::SeqCst) + 1;
     let _ = player.emit_to(PLAYER, "lofi:place", side);
+    let from = player.outer_position().ok();
+    let far = from.map(|f| (f.x - to.x).abs() + (f.y - to.y).abs()).unwrap_or(0);
+    if !glide || far < 4 {
+        let _ = player.set_position(to);
+        return side;
+    }
+    let (app, player, from) = (app.clone(), player.clone(), from.unwrap());
+    std::thread::spawn(move || {
+        let steps = 14;
+        for i in 1..=steps {
+            std::thread::sleep(GLIDE / steps);
+            if app.state::<State>().moves.load(Ordering::SeqCst) != ticket {
+                return;
+            }
+            let t = i as f64 / steps as f64;
+            let e = 1.0 - (1.0 - t).powi(3);
+            let x = from.x + ((to.x - from.x) as f64 * e).round() as i32;
+            let y = from.y + ((to.y - from.y) as f64 * e).round() as i32;
+            let _ = player.set_position(PhysicalPosition::new(x, y));
+        }
+    });
     side
+}
+
+/// Is the player open? (The mascot asks when its page starts.)
+#[tauri::command]
+pub fn lofi_player_open(app: AppHandle) -> bool {
+    app.get_webview_window(PLAYER).is_some()
+}
+
+/// The mascot showed or put away its circle or a card: the player moves aside or comes back.
+pub fn stage_changed(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(PLAYER) {
+        place_player(app, &w, true);
+    }
 }
 
 /// The player page says how tall its card is; the window is made to fit and put in place.
@@ -205,13 +281,13 @@ pub fn lofi_place(app: AppHandle, height: Option<f64>) -> &'static str {
         *app.state::<State>().height.lock().unwrap() = h;
         let _ = w.set_size(LogicalSize::new(PLAYER_W, h));
     }
-    place_player(&app, &w)
+    place_player(&app, &w, false)
 }
 
 /// The mascot moved (dragged, or out for a walk): the player goes with it.
 pub fn pet_moved(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(PLAYER) {
-        place_player(app, &w);
+        place_player(app, &w, false);
     }
 }
 
@@ -547,6 +623,35 @@ mod sys {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A 1920 by 1040 work area, the mascot's 180 by 220 box, scale 1, a 372 by 520 player.
+    const WA: Rect = (0, 0, 1920, 1040);
+
+    #[test]
+    fn the_player_sits_above_the_mascot_or_below_it() {
+        // Room above: centred over the mascot, overlapping it a little.
+        assert_eq!(spot((800, 700, 180, 220), WA, 1.0, 372, 520, false), (704, 210, "above"));
+        // No room above: below.
+        assert_eq!(spot((800, 100, 180, 220), WA, 1.0, 372, 520, false), (704, 290, "below"));
+        // Never off the side of the screen.
+        assert_eq!(spot((1800, 700, 180, 220), WA, 1.0, 372, 520, false).0, 1920 - 372);
+    }
+
+    #[test]
+    fn the_player_moves_aside_while_the_mascot_shows_a_card() {
+        // Right of the mascot, clear of the widest circle, its foot level with the box.
+        let (x, y, side) = spot((800, 700, 180, 220), WA, 1.0, 372, 520, true);
+        assert_eq!((x, y, side), (890 + 232, 400, "beside"));
+        // No room on the right: on the left, just as far away.
+        let (x, _, side) = spot((1600, 700, 180, 220), WA, 1.0, 372, 520, true);
+        assert_eq!((x, side), (1690 - 232 - 372, "beside"));
+        // At 150 %, the gap grows with the screen.
+        assert_eq!(spot((800, 700, 270, 330), WA, 1.5, 558, 780, true).0, 935 + 348);
+        // Room on neither side (a narrow screen): above, as usual.
+        assert_eq!(spot((300, 700, 180, 220), (0, 0, 800, 1040), 1.0, 372, 520, true).2, "above");
+        // Never higher than the top of the screen.
+        assert_eq!(spot((800, 0, 180, 220), WA, 1.0, 372, 520, true).1, 0);
+    }
 
     #[test]
     fn music_is_told_from_video() {

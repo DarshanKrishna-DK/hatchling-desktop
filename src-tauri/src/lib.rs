@@ -448,6 +448,8 @@ fn hide_for_an_hour(app: &AppHandle) {
     st.hidden.store(true, Ordering::SeqCst);
     st.watch.hidden.store(true, Ordering::SeqCst);
     let _ = app.emit_to(PET, "pet:visibility", false);
+    // The player belongs with the mascot: it goes too.
+    lofi::open_player(app, Some(false));
     if let Some(win) = pet(app) {
         let _ = win.hide();
     }
@@ -968,7 +970,8 @@ pub fn run() {
             lofi::lofi_pick_save_path,
             lofi::lofi_write_wav,
             lofi::media_watch,
-            lofi::media_control
+            lofi::media_control,
+            lofi::lofi_player_open
         ]))
         .setup(|app| {
             #[cfg(target_os = "macos")]
