@@ -192,6 +192,11 @@ export class LofiEngine {
     }, 900);
   }
 
+  /** The sample rate the engine runs at, or 0 before the first play. */
+  rate(): number {
+    return this.ctx?.sampleRate ?? 0;
+  }
+
   /** The audio time that is coming out of the speaker right now. */
   heardTime(): number {
     const ctx = this.ctx;
