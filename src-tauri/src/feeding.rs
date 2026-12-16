@@ -345,6 +345,8 @@ pub fn feed_stage(app: AppHandle, mode: Stage, parts: Option<Vec<[f64; 4]>>) -> 
 pub fn feed_ready(app: AppHandle) -> Option<Fed> {
     let fs = feed_state(&app);
     fs.ready.store(true, Ordering::SeqCst);
+    #[cfg(windows)]
+    crate::droptarget::attach(&app);
     fs.pending.lock().unwrap().take()
 }
 

@@ -1982,8 +1982,12 @@ export function initFeed(host: FeedHost) {
   async function start() {
     place();
     const webview = getCurrentWebview();
-    await webview.onDragDropEvent((event) => {
-      const p = event.payload;
+    // Files dragged onto the mascot. On Windows they come as feed:os-drop (our own drop target,
+    // see droptarget.rs); elsewhere through the web view's own drag and drop.
+    type OsDrop = { type: "enter" | "over" | "drop" | "leave"; paths?: string[]; position?: { x: number; y: number } };
+    await listen<OsDrop>("feed:os-drop", (e) => onDrop(e.payload as Parameters<typeof onDrop>[0]));
+    await webview.onDragDropEvent((event) => onDrop(event.payload));
+    function onDrop(p: Parameters<Parameters<typeof webview.onDragDropEvent>[0]>[0]["payload"]) {
       if (draggingOut) return;
       if (p.type === "leave") return onDragLeave();
       const m = middle();
@@ -1994,7 +1998,7 @@ export function initFeed(host: FeedHost) {
         screenDrag = false;
         void feed(p.paths, "drop", at);
       }
-    });
+    }
     await listen<{ x: number; y: number } | null>("feed:drag", (e) => {
       screenDrag = e.payload !== null;
       onScreenDrag(e.payload);

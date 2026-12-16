@@ -106,6 +106,8 @@ windows = { version = "0.62", features = [
 
 # Feed me on Windows: progress from the system transcoder (the handler type lives here).
 windows-future = "0.3"
+# Our own drop target on the mascot (the COM `implement` macro needs the crate by name).
+windows-core = "0.62"
 
 # Watch with me on macOS: Now Playing through the mediaremote-adapter (works on macOS 15.4 and
 # later), and system audio through ScreenCaptureKit.

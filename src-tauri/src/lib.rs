@@ -2,6 +2,8 @@
 //! lives at the edge of the screen, with a tray (menu bar) icon for everything else.
 
 mod config;
+#[cfg(windows)]
+mod droptarget;
 mod feed;
 mod feeding;
 mod hook;
