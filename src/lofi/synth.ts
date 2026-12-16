@@ -53,8 +53,7 @@ function makeReverb(ctx: BaseAudioContext, seconds: number): { input: GainNode; 
   ]) {
     // Schroeder all pass: v = x + g * delayed(v); y = delayed(v) - g * v, which is the same as
     // y = (1 - g * g) * delayed(v) - g * x. Written the second way the loop is reached through the
-    // delay only, so a browser works through it in the same order on every run and a track
-    // renders the same each time.
+    // delay only, so a browser works through it in the same order on every run.
     const sum = ctx.createGain();
     const delay = ctx.createDelay(0.05);
     delay.delayTime.value = time;
@@ -289,9 +288,9 @@ interface KickShape {
   click: number;
 }
 const KICK: Partial<Record<DrumStyle, KickShape>> = {
-  house: { from: 172, mid: 58, to: 46, decay: 0.12, level: 0.74, click: 0.24 },
+  house: { from: 172, mid: 58, to: 46, decay: 0.12, level: 0.62, click: 0.28 },
   funk: { from: 164, mid: 62, to: 50, decay: 0.07, level: 0.62, click: 0.26 },
-  retro: { from: 142, mid: 52, to: 41, decay: 0.15, level: 0.7, click: 0.14 },
+  retro: { from: 142, mid: 52, to: 41, decay: 0.15, level: 0.58, click: 0.18 },
   folk: { from: 124, mid: 62, to: 52, decay: 0.06, level: 0.46, click: 0.1 },
   brushes: { from: 112, mid: 58, to: 50, decay: 0.05, level: 0.36, click: 0.05 },
   pulse: { from: 100, mid: 50, to: 43, decay: 0.14, level: 0.44, click: 0 },

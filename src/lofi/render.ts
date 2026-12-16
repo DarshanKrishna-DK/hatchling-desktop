@@ -83,7 +83,8 @@ export function encodeWav(audio: Rendered): Uint8Array<ArrayBuffer> {
   view.setUint16(34, 16, true);
   text(36, "data");
   view.setUint32(40, frames * 4, true);
-  // A fixed sequence for the dither, so the same track always gives the same file.
+  // A fixed sequence for the dither, so the file does not change from one save to the next
+  // by more than the browser's own audio engine does (a step or two of the 16 bits, far below hearing).
   let s = 0x9e3779b9;
   const rnd = () => {
     s ^= s << 13;
