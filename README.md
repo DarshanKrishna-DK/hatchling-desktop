@@ -104,7 +104,7 @@ Good to know:
 
 - With files selected in Explorer or Finder, the mascot hops over and eats them.
 - With nothing selected, it comes back (also when it was hidden), waves, and offers to pick files or a folder, feed it the files you copied, open the settings or hide.
-- On Windows the same key also **starts Hatchling** when it is closed. Windows keeps the key on the Start menu entry, so it works from the first time you have opened the app after installing. Opening Hatchling Desktop again from the Start menu calls the mascot in the same way.
+- On Windows the same key also **starts Hatchling** when it is closed. Windows keeps the key on the Start menu entry. This starts working after you have opened Hatchling once and closed it with **Quit Hatchling**. Opening Hatchling Desktop again from the Start menu calls the mascot in the same way.
 - On a Mac the key works while Hatchling is open. To open it from the keyboard, use Spotlight (Command + Space, type Hatchling), or make a shortcut in the Shortcuts app with the action **Open App**, choose Hatchling Desktop, and give it a key. The first time you use the shortcut with Finder, macOS asks whether Hatchling Desktop may control Finder; it needs that to see which files you selected.
 
 You can change the key, or turn it off, in the settings window under **Feed me**.

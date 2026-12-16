@@ -779,6 +779,11 @@ pub fn run() {
                 _ => {}
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Hatchling Desktop");
+        .build(tauri::generate_context!())
+        .expect("error while running Hatchling Desktop")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                feeding::on_exit(app);
+            }
+        });
 }

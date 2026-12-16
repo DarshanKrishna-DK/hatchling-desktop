@@ -307,6 +307,22 @@ pub fn set_launch_key(keys: Option<&str>) -> Result<(), String> {
     }
 }
 
+/// Windows gives the first window of an app started from a shortcut with a key that same key,
+/// to bring the window to the front. The app listens for the key itself, so take it off.
+pub fn forget_window_key(win: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = win.hwnd() {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_SETHOTKEY};
+        // SAFETY: a plain message to a window of this process.
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_SETHOTKEY, WPARAM(0), LPARAM(0));
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = win;
+}
+
 #[cfg(windows)]
 pub use win::{Shape, set_window_shape};
 

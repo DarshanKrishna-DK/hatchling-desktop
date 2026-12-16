@@ -461,10 +461,18 @@ pub fn apply_shortcut(app: &AppHandle) -> Result<(), String> {
         let _ = app.global_shortcut().unregister(old.as_str());
     }
     *fs.shortcut_error.lock().unwrap() = None;
-    // Windows can start the app with the same key: it is kept on the Start menu shortcut, and
-    // Explorer listens for it. Once Explorer holds the key, a press starts a second copy of the
-    // app, which hands the press to this one (see the single-instance callback in lib.rs).
-    let by_system = native::launch_key_supported() && native::set_launch_key((on && launch).then_some(keys.as_str())).is_ok() && on && launch;
+    // Windows can start the app with the same key: the key is kept on the Start menu shortcut
+    // and Explorer listens for it. Only one of the two can hold a key, so while the app runs it
+    // takes the key over: Explorer lets go the moment the shortcut loses its key. (Checked on
+    // Windows 11: Explorer takes and frees the key at once when the shortcut file changes, and
+    // does not take a key that is in use.)
+    let by_system = native::launch_key_supported();
+    if by_system {
+        let _ = native::set_launch_key(None);
+        if let Some(win) = pet(app) {
+            native::forget_window_key(&win);
+        }
+    }
     if !on {
         return Ok(());
     }
@@ -475,15 +483,37 @@ pub fn apply_shortcut(app: &AppHandle) -> Result<(), String> {
     });
     match registered {
         Ok(()) => {
+            // Put the key back on the shortcut for the next sign-in. Explorer cannot take it
+            // while this app holds it, and gets it when the app quits (see `on_exit`).
+            if by_system && launch {
+                let _ = native::set_launch_key(Some(&keys));
+            }
             *current = Some(keys);
             Ok(())
         }
-        // Explorer already has it for the Start menu shortcut: the key still works.
-        Err(_) if by_system => Ok(()),
         Err(_) => {
             let message = "That shortcut is not free. Another app may use it.".to_string();
             *fs.shortcut_error.lock().unwrap() = Some(message.clone());
             Err(message)
+        }
+    }
+}
+
+/// The app is quitting: let go of the key and hand it to Explorer, so it can start the app.
+pub fn on_exit(app: &AppHandle) {
+    let st = state(app);
+    let (on, keys, launch) = {
+        let cfg = st.cfg.lock().unwrap();
+        (cfg.feed_shortcut_on, cfg.feed_shortcut.clone(), cfg.feed_launch_key)
+    };
+    if let Some(old) = feed_state(app).shortcut.lock().unwrap().take() {
+        let _ = app.global_shortcut().unregister(old.as_str());
+    }
+    if native::launch_key_supported() {
+        // Explorer only looks again when the key on the shortcut changes: take it off, put it on.
+        let _ = native::set_launch_key(None);
+        if on && launch {
+            let _ = native::set_launch_key(Some(&keys));
         }
     }
 }
