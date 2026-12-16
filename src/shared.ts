@@ -13,6 +13,26 @@ export interface Settings {
   hookToken: string;
   version: string;
   configPath: string;
+  feed: FeedSettings;
+}
+
+/** Feed me settings (see src-tauri/src/feeding.rs). */
+export interface FeedSettings {
+  /** The folder results go to, or null to save each result next to the file it came from. */
+  outDir: string | null;
+  shortcutOn: boolean;
+  /** Such as "Ctrl+Alt+H". */
+  shortcut: string;
+  /** Set when the shortcut is on but could not be registered. */
+  shortcutError: string | null;
+  /** Windows: the same key also starts the app when it is not running. */
+  launchKey: boolean;
+  /** False where the system cannot start the app with a key (and in development builds). */
+  launchKeySupported: boolean;
+  /** Windows: "Send to > Hatchling" is installed. */
+  sendTo: boolean;
+  sendToSupported: boolean;
+  platform: "windows" | "macos" | "other";
 }
 
 export const getSettings = () => invoke<Settings>("get_settings");
@@ -30,6 +50,15 @@ export interface WatchStatus {
 /** States that loop until something else plays. The rest are one-shots that end on their own. */
 export const LOOPS = new Set(["idle", "watch", "cry", "scared", "nervous", "dance", "angry", "protest", "bored", "sleep", "look", "think", "loading", "walk"]);
 
+/** A three.js vector, as far as this app uses one. */
+export interface Vec3Like {
+  x: number;
+  y: number;
+  z: number;
+  clone(): Vec3Like;
+  set(x: number, y: number, z: number): Vec3Like;
+}
+
 /** The embed's live 3D stage. Not in the public types, but stable on the element. */
 export interface StageLike {
   start(): void;
@@ -37,10 +66,15 @@ export interface StageLike {
   renderFrame(): void;
   /** Camera distance multiplier (1 = framed shot). Optional in older engines. */
   setZoom?(factor: number): void;
+  /** Make the eyes and head follow a point in the 3D scene; null lets go. */
+  setLookTarget?(target: Vec3Like | null): void;
+  camera?: { position: Vec3Like; fov?: number };
   mascot: {
     update(dt: number): void;
     readonly state: string;
-    root: { rotation: { y: number } };
+    /** The face the mascot wears while it idles, looks around or loads. */
+    setExpression?(name: string): void;
+    root: { rotation: { y: number }; position: Vec3Like };
   } | null;
 }
 
