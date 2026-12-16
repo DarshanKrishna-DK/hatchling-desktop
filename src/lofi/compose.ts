@@ -461,6 +461,15 @@ export function compose(recipe: TrackRecipe, opts: ComposeOptions = {}): Song {
     }
   };
 
+  /** Soft held notes from the mascot behind the band, one every two bars. */
+  const hum = (r: Rand, section: Section) => {
+    for (let p = 0; p < 4; p++) {
+      const t = (section.bar + p * 2) * BEATS + 0.5;
+      const midi = landOn(t, voiceScale[Math.floor(voiceScale.length / 2) - 1 + (p % 2)], voiceScale);
+      melody.push({ t, dur: 6.5, midi, vel: 0.5, syl: p % 2 === 0 ? "oo" : "ah", glide: r.chance(0.5) ? (p % 2 === 0 ? "ah" : "oo") : null, legato: false, backing: true });
+    }
+  };
+
   const mr = root.fork("melody");
   const verse = mr.fork("verse"); // every verse sings the same tune, so it becomes familiar
   const verseSeed = verse.next();
@@ -473,16 +482,13 @@ export function compose(recipe: TrackRecipe, opts: ComposeOptions = {}): Song {
     } else if (section.kind === "S") {
       sing(r, eightBars(r, section, voiceScale, "sparse"), true);
     } else if (section.kind === "A") {
-      // The band alone: the lead answers in the second and last phrases.
+      // The band carries the tune; the lead answers in the second and last phrases. The mascot
+      // hums softly behind it, so with singing on it is heard from the first bars.
       play(r, eightBars(r, section, leadScale, "sparse", [1, 3]), 0.7);
+      hum(r, section);
     } else if (section.kind === "B") {
       play(r, eightBars(r, section, leadScale, "medium"), 0.85);
-      // Soft held notes from the mascot behind the lead.
-      for (let p = 0; p < 4; p++) {
-        const t = (section.bar + p * 2) * BEATS + 0.5;
-        const midi = landOn(t, voiceScale[Math.floor(voiceScale.length / 2) - 1 + (p % 2)], voiceScale);
-        melody.push({ t, dur: 6.5, midi, vel: 0.5, syl: p % 2 === 0 ? "oo" : "ah", glide: r.chance(0.5) ? (p % 2 === 0 ? "ah" : "oo") : null, legato: false, backing: true });
-      }
+      hum(r, section);
     } else if (section.kind === "O") {
       const t = section.bar * BEATS + 2 * BEATS;
       const midi = landOn(t, voiceScale[Math.floor(voiceScale.length / 2)], voiceScale, true);

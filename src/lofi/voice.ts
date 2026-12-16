@@ -25,6 +25,8 @@ export interface VoiceProfile {
 }
 
 export const DEFAULT_VOICE: VoiceProfile = { centre: 65, formant: 1.16, vibrato: 16, vibratoRate: 5.3, breath: 0.5 };
+/** How loud the voice sings at full strength (was 0.6, which sat about 9 dB under the band). */
+const VOICE_LEVEL = 1.1;
 
 interface Shape {
   f: [number, number, number];
@@ -153,7 +155,8 @@ export class Voice {
     const hz = midiToHz(note.midi);
     const start = START[note.syl];
     const target = SHAPES[start.vowel];
-    const peak = 0.6 * note.vel * target.level * (note.backing ? 0.7 : 1);
+    // Loud enough to be heard clearly over the band (about as loud as the keys), still soft.
+    const peak = VOICE_LEVEL * note.vel * target.level * (note.backing ? 0.7 : 1);
 
     // Pitch: slide from the note before, or scoop up into a fresh one.
     for (const o of this.oscs) {
