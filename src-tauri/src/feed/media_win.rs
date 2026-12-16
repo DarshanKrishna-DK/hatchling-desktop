@@ -13,7 +13,6 @@ use windows::Media::Transcoding::{MediaTranscoder, TranscodeFailureReason};
 use windows::Storage::StorageFile;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Variant::{VT_I8, VT_UI8};
 use windows::core::{GUID, HSTRING};
 use windows_future::{AsyncActionProgressHandler, AsyncStatus};
@@ -34,11 +33,15 @@ fn plain(path: &Path) -> Res<String> {
 
 /// Media Foundation, running for as long as this is held. It is shut down again after each
 /// piece of work, so nothing of it is left running when the app closes.
-struct Running(bool);
+struct Running {
+    mf: bool,
+    /// COM for this thread, ended after Media Foundation.
+    _com: super::super::native::ComScope,
+}
 
 impl Drop for Running {
     fn drop(&mut self) {
-        if self.0 {
+        if self.mf {
             // SAFETY: pairs with the start that succeeded in `start`.
             unsafe {
                 let _ = MFShutdown();
@@ -78,8 +81,8 @@ unsafe fn hold_graphics() {
 fn start_media() -> Running {
     // SAFETY: COM for this thread and Media Foundation for the process. Both count how
     // often they were started.
+    let com = super::super::native::ComScope::shared();
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         // Keep the shared apartment for as long as the app runs. Without this it goes away
         // when the last thread that used it ends, while system media threads still need it.
         static KEEP: std::sync::Once = std::sync::Once::new();
@@ -87,7 +90,7 @@ fn start_media() -> Running {
             let _ = windows::Win32::System::Com::CoIncrementMTAUsage();
             hold_graphics();
         });
-        Running(MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok())
+        Running { mf: MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok(), _com: com }
     }
 }
 
