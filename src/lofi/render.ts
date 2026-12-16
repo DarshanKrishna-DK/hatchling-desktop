@@ -5,6 +5,7 @@
 import { compose, type Song } from "./compose";
 import { Performance, type PerformOptions } from "./perform";
 import { Master } from "./synth";
+import { timelineOf } from "./timeline";
 import type { TrackRecipe } from "./tracks";
 
 export interface Rendered {
@@ -21,12 +22,24 @@ export function renderTrack(recipe: TrackRecipe, opts: PerformOptions, onProgres
   return renderSong(compose(recipe, { voiceCentre: opts.voice.centre }), opts, onProgress);
 }
 
-export async function renderSong(song: Song, opts: PerformOptions, onProgress?: (fraction: number) => void, chunk = CHUNK, raw = false): Promise<Rendered> {
-  const seconds = 0.7 + (song.beats * 60) / song.bpm + 3 + 0.1;
+/**
+ * `from` renders from that many seconds into the track (as a seek does), and `length` stops
+ * after that many seconds; both are for the tests and the tuning bench.
+ */
+export async function renderSong(
+  song: Song,
+  opts: PerformOptions,
+  onProgress?: (fraction: number) => void,
+  chunk = CHUNK,
+  raw = false,
+  from = 0,
+  length = Infinity,
+): Promise<Rendered> {
+  const seconds = Math.min(length, timelineOf(song.beats, song.bpm).seconds - from) + 0.1;
   const ctx = new OfflineAudioContext(2, Math.ceil(seconds * RATE), RATE);
   const master = new Master(ctx, raw);
   master.output.connect(ctx.destination);
-  const perf = new Performance(master, song, opts, 0.05);
+  const perf = new Performance(master, song, opts, 0.05, from);
   if (typeof ctx.suspend === "function") {
     // Schedule as it goes, exactly as live playback does, and report progress.
     perf.scheduleUntil(chunk + 0.5);
@@ -70,7 +83,8 @@ export function encodeWav(audio: Rendered): Uint8Array<ArrayBuffer> {
   view.setUint16(34, 16, true);
   text(36, "data");
   view.setUint32(40, frames * 4, true);
-  // A fixed sequence for the dither, so the same track always gives the same file.
+  // A fixed sequence for the dither, so the file does not change from one save to the next
+  // by more than the browser's own audio engine does (a step or two of the 16 bits, far below hearing).
   let s = 0x9e3779b9;
   const rnd = () => {
     s ^= s << 13;

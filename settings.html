@@ -242,10 +242,10 @@
 
       <section class="card lofi" id="lofi-card" aria-labelledby="lofi-title" data-status="stopped">
         <div class="card-head">
-          <h2 id="lofi-title">Lofi with your mascot</h2>
+          <h2 id="lofi-title">Music with your mascot</h2>
           <p class="pill state" id="lofi-state" data-tone="off"><span class="dot" aria-hidden="true"></span><span id="lofi-state-text">Off</span></p>
         </div>
-        <p class="body">Soft beats made on this computer, with your mascot singing along in headphones. Right click your mascot to open the mini player.</p>
+        <p class="body">Music for every mood, made on this computer, with your mascot singing along in headphones. Nothing is streamed. Right click your mascot to open the mini player.</p>
 
         <div class="lofi-bar">
           <button type="button" class="btn primary" id="lofi-play">Play</button>
@@ -283,6 +283,12 @@
           </button>
         </div>
 
+        <div class="field">
+          <span class="label" id="lofi-repeat-label">Repeat</span>
+          <div class="lofi-choices" id="lofi-repeat" role="radiogroup" aria-labelledby="lofi-repeat-label"></div>
+          <span class="hint" id="lofi-repeat-hint"></span>
+        </div>
+
         <div class="switch-row lofi-row">
           <div class="switch-copy">
             <span class="switch-label" id="lofi-others-label">Move to music from other players</span>
@@ -300,6 +306,7 @@
             <span class="hint" id="lofi-count"></span>
           </div>
           <div class="lofi-choices" id="lofi-moods" role="radiogroup" aria-label="Mood"></div>
+          <span class="hint" id="lofi-mood-about"></span>
           <ul class="lofi-tracks" id="lofi-tracks" aria-labelledby="lofi-collection-label"></ul>
         </div>
 

@@ -3,13 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Hatchling lofi</title>
+    <title>Hatchling music</title>
     <script type="module" src="/src/lofi/player.ts"></script>
   </head>
   <body>
-    <main class="player" id="player" data-place="above" data-status="stopped" aria-label="Lofi player" tabindex="-1">
+    <main class="player" id="player" data-place="above" data-status="stopped" aria-label="Music player" tabindex="-1">
       <header class="head">
-        <p class="eyebrow" id="eyebrow">Lofi with your mascot</p>
+        <p class="eyebrow" id="eyebrow">Music with your mascot</p>
         <button type="button" class="icon ghost" id="close" aria-label="Close the player">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9" /></svg>
         </button>
@@ -22,12 +22,19 @@
         </button>
       </div>
 
-      <div class="progress" aria-hidden="true">
-        <div class="bar"><span class="fill" id="fill"></span></div>
-        <span class="time" id="time">0:00</span>
+      <div class="progress">
+        <span class="time" id="elapsed">0:00</span>
+        <div class="seek" id="seek" role="slider" tabindex="0" aria-label="Track position" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00 of 0:00">
+          <span class="seek-track"><span class="seek-fill"></span></span>
+          <span class="seek-thumb"></span>
+        </div>
+        <span class="time end" id="total">0:00</span>
       </div>
 
       <div class="transport">
+        <button type="button" class="icon mode" id="shuffle" aria-pressed="false" aria-label="Shuffle">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h2.6c2.6 0 4.2 8 6.8 8H16M3 14h2.6c1 0 1.8-1 2.6-2.4M16 6h-3.6c-.9 0-1.7.9-2.4 2.1M14 4l2 2-2 2M14 12l2 2-2 2" /></svg>
+        </button>
         <button type="button" class="icon" id="prev" aria-label="Previous track">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path class="solid" d="M15 5.2v9.6L8 10z" /><path d="M6 5.5v9" /></svg>
         </button>
@@ -38,6 +45,10 @@
         <button type="button" class="icon" id="next" aria-label="Next track">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path class="solid" d="M5 5.2v9.6l7-4.8z" /><path d="M14 5.5v9" /></svg>
         </button>
+        <button type="button" class="icon mode" id="repeat" data-mode="all" aria-label="Repeat: all tracks">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.2 8.6V8a2.4 2.4 0 0 1 2.4-2.4h7.2M12.8 3.4l2.2 2.2-2.2 2.2M14.8 11.4v.6a2.4 2.4 0 0 1-2.4 2.4H5.2M7.2 16.6L5 14.4l2.2-2.2" /></svg>
+          <span class="one" aria-hidden="true">1</span>
+        </button>
         <label class="volume">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path class="solid" d="M3.5 8h2.8L10 5v10l-3.7-3H3.5z" /><path d="M12.6 7.6a3.4 3.4 0 0 1 0 4.8M14.6 5.6a6.2 6.2 0 0 1 0 8.8" /></svg>
           <span class="sr">Volume</span>
@@ -47,11 +58,16 @@
 
       <div class="moods" id="moods" role="radiogroup" aria-label="Mood"></div>
 
+      <section class="queue" aria-labelledby="queue-name">
+        <div class="queue-head">
+          <h2 class="queue-name" id="queue-name">All moods</h2>
+          <p class="queue-count" id="queue-count"></p>
+        </div>
+        <p class="queue-about" id="queue-about"></p>
+        <ol class="rows" id="rows"></ol>
+      </section>
+
       <div class="options">
-        <button type="button" class="opt" id="shuffle" aria-pressed="false">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h2.6c2.6 0 4.2 8 6.8 8H16M3 14h2.6c1 0 1.8-1 2.6-2.4M16 6h-3.6c-.9 0-1.7.9-2.4 2.1M14 4l2 2-2 2M14 12l2 2-2 2" /></svg>
-          Shuffle
-        </button>
         <button type="button" class="opt" id="sing" aria-pressed="true">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 13.5V5.2l7-1.4v8.2" /><circle class="solid" cx="6.2" cy="13.6" r="1.9" /><circle class="solid" cx="13.2" cy="12.1" r="1.9" /></svg>
           Sing along

@@ -3,7 +3,7 @@
  * ahead from a slow timer (four times a second), never per sample. Pausing fades out and
  * suspends the context, so a paused player uses no CPU at all.
  */
-import { compose } from "./compose";
+import { compose, type Song } from "./compose";
 import { Performance, type PerformOptions, type Sung } from "./perform";
 import { Master } from "./synth";
 import type { TrackRecipe } from "./tracks";
@@ -35,6 +35,9 @@ export class LofiEngine {
   private volume = 0.7;
   private hooks: EngineHooks;
   private sing = true;
+  private opts: PerformOptions | null = null;
+  /** The song being played, kept so a seek does not have to write it again. */
+  private song: Song | null = null;
   status: EngineStatus = "stopped";
 
   constructor(hooks: EngineHooks = {}) {
@@ -86,21 +89,20 @@ export class LofiEngine {
 
   /** Change the ambience of the track that is playing. */
   setAmbience(choice: PerformOptions["ambience"]) {
+    if (this.opts) this.opts = { ...this.opts, ambience: choice };
     this.perf?.setAmbience(choice);
   }
 
-  /** Start a track from the top. Fades out whatever was playing. */
-  async play(recipe: TrackRecipe, opts: PerformOptions): Promise<void> {
+  /** Start a track, from the top or from `offset` seconds in. Fades out whatever was playing. */
+  async play(recipe: TrackRecipe, opts: PerformOptions, offset = 0): Promise<void> {
     const ctx = this.ensure();
     window.clearTimeout(this.suspendTimer);
     if (ctx.state !== "running") await ctx.resume();
-    const now = ctx.currentTime;
-    this.perf?.stop(now, 0.35);
     this.sing = opts.sing;
-    const song = compose(recipe, { voiceCentre: opts.voice.centre });
-    const perf = new Performance(this.master!, song, opts, now + (this.perf ? 0.3 : 0.08));
-    perf.onSung = (s) => this.hooks.onSung?.(s);
-    this.perf = perf;
+    this.opts = opts;
+    this.song = compose(recipe, { voiceCentre: opts.voice.centre });
+    this.begin(offset, 0.35);
+    const now = ctx.currentTime;
     const g = this.out!.gain;
     g.cancelScheduledValues(now);
     g.setTargetAtTime(this.gainFor(this.volume), now, 0.05);
@@ -110,12 +112,38 @@ export class LofiEngine {
     this.timer = window.setInterval(() => this.tick(), TICK_MS);
   }
 
+  /** Put a new performance of the current song in place, starting `offset` seconds in. */
+  private begin(offset: number, fade: number) {
+    const { ctx, song, opts } = this;
+    if (!ctx || !song || !opts) return;
+    const now = ctx.currentTime;
+    const had = !!this.perf;
+    this.perf?.stop(now, fade);
+    const perf = new Performance(this.master!, song, { ...opts, sing: this.sing }, now + (had ? Math.min(0.3, fade) : 0.08), offset);
+    perf.onSung = (s) => this.hooks.onSung?.(s);
+    this.perf = perf;
+  }
+
+  /**
+   * Jump to `position` seconds into the track. The song is a fixed list of notes, so the
+   * engine starts a new performance of it from that point and fades the old one out. Works
+   * while playing and while paused. Returns false when no track is loaded.
+   */
+  seek(position: number): boolean {
+    const { ctx } = this;
+    if (!ctx || !this.song || !this.opts || this.status === "stopped") return false;
+    this.begin(position, 0.12);
+    if (this.status === "playing") this.tick();
+    return true;
+  }
+
   private tick() {
     const { ctx, perf } = this;
     if (!ctx || !perf || this.status !== "playing") return;
     perf.scheduleUntil(ctx.currentTime + HORIZON);
     if (ctx.currentTime >= perf.end - 0.4) {
       this.perf = null;
+      this.song = null;
       this.hooks.onEnded?.();
     }
   }
@@ -154,6 +182,7 @@ export class LofiEngine {
     if (!ctx || !out) return;
     this.perf?.stop(ctx.currentTime, 0.3);
     this.perf = null;
+    this.song = null;
     out.gain.cancelScheduledValues(ctx.currentTime);
     out.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
     this.setStatus("stopped");
@@ -161,6 +190,11 @@ export class LofiEngine {
     this.suspendTimer = window.setTimeout(() => {
       if (this.status !== "playing") void ctx.suspend();
     }, 900);
+  }
+
+  /** The sample rate the engine runs at, or 0 before the first play. */
+  rate(): number {
+    return this.ctx?.sampleRate ?? 0;
   }
 
   /** The audio time that is coming out of the speaker right now. */
@@ -181,8 +215,7 @@ export class LofiEngine {
   position(): { elapsed: number; total: number } {
     const { ctx, perf } = this;
     if (!ctx || !perf) return { elapsed: 0, total: 0 };
-    const total = perf.seconds;
-    return { elapsed: Math.max(0, Math.min(total, total - (perf.end - ctx.currentTime))), total };
+    return { elapsed: perf.positionAt(ctx.currentTime), total: perf.seconds };
   }
 
   get singing(): boolean {

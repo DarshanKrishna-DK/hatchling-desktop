@@ -1,4 +1,4 @@
-/* The lofi mini player: a small card that blooms out of the mascot. The window is transparent
+/* The music mini player: a small card that blooms out of the mascot. The window is transparent
    and only as big as the card plus room for its shadow. Hatchling tokens, as in settings.css. */
 :root {
   color-scheme: light;
@@ -116,8 +116,9 @@ body[data-place="below"] {
 .player[data-place="below"].closing {
   transform: scale(0.9) translateY(-8px);
 }
-/* The rows follow the card in, one after the other. */
+/* The rows follow the card in, one after the other. No row may make the card wider than it is. */
 .player > * {
+  min-width: 0;
   opacity: 0;
   transform: translateY(6px);
 }
@@ -143,8 +144,11 @@ body[data-place="below"] {
 .player > :nth-child(6) {
   --i: 5;
 }
-.player > :nth-child(n + 7) {
+.player > :nth-child(7) {
   --i: 6;
+}
+.player > :nth-child(n + 8) {
+  --i: 7;
 }
 
 /* ---------- Head and title ---------- */
@@ -189,7 +193,8 @@ button {
   cursor: pointer;
 }
 button:focus-visible,
-input[type="range"]:focus-visible {
+input[type="range"]:focus-visible,
+.seek:focus-visible {
   outline: 2px solid var(--coral);
   outline-offset: 2px;
 }
@@ -321,53 +326,186 @@ svg .solid {
 }
 
 /* ---------- Progress ---------- */
+/* The bar's place, 0 to 1. Registered as a number so it can glide. */
+@property --p {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
 .progress {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
-.bar {
+.time {
+  flex: none;
+  min-width: 30px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.time.end {
+  text-align: right;
+}
+.seek {
+  position: relative;
   flex: 1;
-  height: 4px;
+  height: 18px; /* a comfortable target around a thin bar */
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: none;
+  --p: 0;
+  /* Half a second, the time between two readings of the clock: the bar moves without steps. */
+  transition: --p 500ms linear;
+}
+.seek[data-jump="true"] {
+  transition: --p 160ms var(--ease);
+}
+.seek[data-held="true"] {
+  transition: none;
+}
+.seek[aria-disabled="true"] {
+  cursor: default;
+}
+.seek-track {
+  position: absolute;
+  inset: 7px 0;
   overflow: hidden;
   background: var(--paper-deep);
   border-radius: 999px;
+  transition: inset 180ms var(--ease);
 }
-.fill {
+.seek:hover:not([aria-disabled="true"]) .seek-track,
+.seek:focus-visible .seek-track,
+.seek[data-held="true"] .seek-track {
+  inset: 6px 0;
+}
+.seek-fill {
   display: block;
   width: 100%;
   height: 100%;
   background: var(--ink);
   border-radius: 999px;
   transform-origin: 0 50%;
-  transform: scaleX(0);
-  transition: transform 500ms linear;
+  transform: scaleX(var(--p));
+  transition: background-color 180ms var(--ease);
 }
-.player[data-saving="true"] .fill {
+.seek:hover:not([aria-disabled="true"]) .seek-fill,
+.seek[data-held="true"] .seek-fill {
   background: var(--coral);
 }
-.time {
-  flex: none;
-  min-width: 68px;
-  text-align: right;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
+.player[data-saving="true"] .seek-fill {
+  background: var(--coral);
+}
+.seek-thumb {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--p) * 100%);
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgb(17 17 16 / 0.28);
+  opacity: 0;
+  transform: scale(0.5);
+  transition:
+    opacity 180ms var(--ease),
+    transform 180ms var(--ease);
+}
+.seek:hover:not([aria-disabled="true"]) .seek-thumb,
+.seek:focus-visible .seek-thumb,
+.seek[data-held="true"] .seek-thumb {
+  opacity: 1;
+  transform: none;
+}
+.seek[data-held="true"] .seek-thumb {
+  transform: scale(1.2);
 }
 
 /* ---------- Transport and volume ---------- */
 .transport {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+}
+/* Shuffle and repeat: quiet until they are on, then coral with a dot under them. */
+.icon.mode {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--faint);
+}
+.icon.mode:hover {
+  color: var(--ink);
+  background: var(--paper);
+}
+.icon.mode svg {
+  width: 17px;
+  height: 17px;
+}
+.icon.mode::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  background: var(--coral);
+  border-radius: 50%;
+  opacity: 0;
+  transform: scale(0);
+  transition:
+    opacity 200ms var(--ease),
+    transform 260ms var(--ease);
+}
+.icon.mode[aria-pressed="true"],
+#repeat[data-mode="all"],
+#repeat[data-mode="one"] {
+  color: var(--coral-deep);
+}
+.icon.mode[aria-pressed="true"]::after,
+#repeat[data-mode="all"]::after,
+#repeat[data-mode="one"]::after {
+  opacity: 1;
+  transform: none;
+}
+/* Repeat one: a small 1 on the arrows. */
+.one {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  background: var(--coral);
+  border-radius: 50%;
+  opacity: 0;
+  transform: scale(0.4);
+  transition:
+    opacity 200ms var(--ease),
+    transform 260ms var(--ease);
+}
+#repeat[data-mode="one"] .one {
+  opacity: 1;
+  transform: none;
 }
 .volume {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
-  margin-left: 8px;
+  margin-left: 6px;
   color: var(--muted);
 }
 input[type="range"] {
@@ -437,6 +575,210 @@ input[type="range"]:active::-webkit-slider-thumb {
   color: #fff;
   background: var(--ink);
   border-color: var(--ink);
+}
+
+/* ---------- The track list ---------- */
+.queue {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.queue-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.queue-name {
+  flex: none;
+  margin: 0;
+  font: 600 12px/1.3 var(--font-sans);
+}
+.queue-count {
+  flex: none;
+  margin: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.queue-about {
+  margin: -2px 0 2px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--muted);
+}
+.rows {
+  margin: 0 -6px;
+  padding: 0;
+  max-height: 136px; /* four tracks and the top of a fifth, so it is plain that it scrolls */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+/* A slim bar with no arrows. (The standard scrollbar properties would bring the system's own bar back.) */
+.rows::-webkit-scrollbar {
+  width: 6px;
+}
+.rows::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 999px;
+}
+.rows::-webkit-scrollbar-thumb:hover {
+  background: #c9c4ba;
+}
+.row {
+  display: flex;
+  align-items: center;
+  border-radius: 9px;
+  transition: background-color 180ms var(--ease);
+}
+.row:hover,
+.row:focus-within {
+  background: var(--paper);
+}
+.row-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 4px 0 6px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+}
+.row-main:focus-visible,
+.row-like:focus-visible {
+  outline-offset: -2px;
+}
+.row-mark {
+  flex: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+.row-num {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+  transition: opacity 180ms var(--ease);
+}
+.row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  transition: color 180ms var(--ease);
+}
+.row-mood {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--faint);
+}
+.row-time {
+  flex: none;
+  min-width: 28px;
+  text-align: right;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.row[aria-current="true"] .row-name {
+  font-weight: 600;
+  color: var(--coral-deep);
+}
+.row[aria-current="true"] .row-num {
+  opacity: 0;
+}
+/* Three small bars mark the track that is on; they move while it plays. */
+.eq {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  padding-bottom: 3px;
+  opacity: 0;
+  transition: opacity 180ms var(--ease);
+}
+.eq i {
+  width: 2px;
+  height: 10px;
+  background: var(--coral);
+  border-radius: 1px;
+  transform-origin: 50% 100%;
+  transform: scaleY(0.4);
+}
+.row[aria-current="true"] .eq {
+  opacity: 1;
+}
+.player[data-status="playing"] .row[aria-current="true"] .eq i {
+  animation: eq 900ms cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+}
+.eq i:nth-child(2) {
+  animation-delay: -300ms !important;
+  transform: scaleY(0.8);
+}
+.eq i:nth-child(3) {
+  animation-delay: -620ms !important;
+  transform: scaleY(0.55);
+}
+@keyframes eq {
+  0% {
+    transform: scaleY(0.25);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+.row-like {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 2px;
+  padding: 0;
+  color: var(--faint);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  opacity: 0;
+  transition:
+    opacity 180ms var(--ease),
+    color 180ms var(--ease),
+    background-color 180ms var(--ease);
+}
+.row-like svg {
+  width: 15px;
+  height: 15px;
+}
+.row:hover .row-like,
+.row:focus-within .row-like,
+.row-like[aria-pressed="true"] {
+  opacity: 1;
+}
+.row-like:hover {
+  color: var(--coral-deep);
+  background: var(--coral-tint);
+}
+.row-like[aria-pressed="true"] {
+  color: var(--coral);
+}
+.row-like[aria-pressed="true"] path {
+  fill: currentColor;
 }
 
 /* ---------- Options ---------- */
