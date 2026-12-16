@@ -111,6 +111,9 @@ export interface FeedHost {
   begin(): void;
   /** The feed is over. */
   end(): void;
+  /** The music player window is open (it sits beside the mascot, see lofi.rs). */
+  playerOpen(): boolean;
+  closePlayer(): void;
 }
 
 export interface CircleState {
@@ -128,7 +131,8 @@ export interface CircleState {
 
 const WANDER_NAMES = { never: "Never", sometimes: "Now and then", often: "Often" } as const;
 
-type Phase = "idle" | "eating" | "ring" | "working" | "card" | "note";
+/** `held`: nothing of the circle is up, but the music player is open, so the mascot stays out. */
+type Phase = "idle" | "eating" | "ring" | "working" | "card" | "note" | "held";
 
 /** One round button (or pill) in the fan. */
 interface RingItem {
@@ -157,10 +161,11 @@ const radiusFor = (n: number) => (n <= 6 ? 126 : n === 7 ? 148 : 166);
 const MAX_HALF_SPAN = 100;
 /** The mouth, measured from the middle of the mascot's picture. */
 const MOUTH = { x: 0, y: -4 };
-/** A fan left alone this long closes, and the mascot gives the files back. */
-const RING_IDLE_MS = 30_000;
-/** A result card left alone this long goes away (the file stays where it was saved). */
-const CARD_IDLE_MS = 120_000;
+/**
+ * Nothing the mascot opens closes by itself: not after a while, and not when another app takes
+ * the focus. The circle and the cards close when the mascot is clicked again (everything goes,
+ * and the mascot goes home), with a card's own close button (that card only), or with Esc.
+ */
 
 const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
@@ -671,10 +676,9 @@ export function initFeed(host: FeedHost) {
    */
   async function call(copied: number, here = false) {
     if (host.flags().hidden) return;
+    // A click on the mascot while anything of it is open puts everything away.
+    if (here && (phase !== "idle" || host.playerOpen())) return void closeAll();
     if (phase === "working" || phase === "eating") return void refuse();
-    // A click on the mascot while its circle is open closes it again.
-    if (here && phase === "ring" && !paths.length) return void finish();
-    if (here && phase !== "idle") return;
     const mine = ++session;
     clearRing(true);
     closeCard(true);
@@ -743,8 +747,8 @@ export function initFeed(host: FeedHost) {
       paste: { label: "Paste", hint: copied === 0 ? "Copy a file first, then I can eat it" : copied === 1 ? "Feed me the file you copied" : `Feed me the ${copied} files you copied`, icon: "copy", run: copied > 0 ? ask("clipboard", true) : nothingCopied },
       // Both open the player, where the moods, the next track, the volume and Sing along are.
       lofi: c.music
-        ? { label: "Music player", hint: "Playing. Moods, tracks and volume", icon: "music", run: act("lofi") }
-        : { label: "Play music", hint: "Music for your mood, made on this computer", icon: "music", run: act("lofi") },
+        ? { label: "Music player", hint: "Playing. Moods, tracks and volume", icon: "music", run: openMusic }
+        : { label: "Play music", hint: "Music for your mood, made on this computer", icon: "music", run: openMusic },
       make: { label: "Make", hint: "A QR code, a password or a colour", icon: "make", run: () => void openMake(reopen) },
       workbench: { label: "Workbench", hint: "Sign a PDF, frame a screenshot, edit a photo", icon: "bench", run: () => void openBench("frame") },
       wave: { label: "Wave", hint: "Say hello", icon: "wave", run: act("wave") },
@@ -759,6 +763,49 @@ export function initFeed(host: FeedHost) {
     };
     for (const id of Object.keys(all)) all[id].run = counted(id, all[id].run);
     return all;
+  }
+
+  /**
+   * The circle's music: the circle goes, the mascot stays where it is, and the player opens
+   * beside it (and the music starts if it is off). The mascot stays out until the player closes.
+   */
+  function openMusic() {
+    session++;
+    clearRing();
+    phase = "held";
+    face("happy");
+    void setStage("box");
+    host.act("lofi");
+    // Should the player not come up after all, do not keep the mascot out for nothing.
+    const mine = session;
+    window.setTimeout(() => {
+      if (mine === session && phase === "held" && !host.playerOpen()) void finish();
+    }, 4000);
+  }
+
+  /** The music player opened or closed. */
+  function onPlayer(open: boolean) {
+    if (open) {
+      // Opened some other way (right click, the tray): the mascot stays out with it.
+      if (phase !== "idle") return;
+      session++;
+      if (!active) {
+        host.begin();
+        active = true;
+      }
+      phase = "held";
+      return;
+    }
+    // Closed: if nothing else is up, the mascot goes home.
+    if (phase === "held") void finish();
+  }
+
+  /** The mascot was clicked while things were open: close them all and go home. */
+  function closeAll() {
+    if (host.playerOpen()) host.closePlayer();
+    if (phase === "working") return cancel();
+    if ((phase === "ring" || phase === "eating") && paths.length) return giveBack();
+    void finish(true);
   }
 
   /** The circle: the pinned actions around the mascot, and "..." for everything else. */
@@ -939,7 +986,6 @@ export function initFeed(host: FeedHost) {
   let items: RingItem[] = [];
   let focus = 0;
   let ringTimer = 0;
-  let ringOpenedAt = 0;
   /** What Esc does on this page: go back a page, or give the files back. */
   let onBack: () => void = () => {};
   let inputEl: HTMLInputElement | null = null;
@@ -1027,12 +1073,6 @@ export function initFeed(host: FeedHost) {
     const ring = h("div", "feed-ring");
     ring.setAttribute("role", "menu");
     ring.setAttribute("aria-label", "What to do with these files");
-    // A click on the empty stage around the buttons gives the files back.
-    const backdrop = h("div", "feed-backdrop");
-    backdrop.addEventListener("pointerdown", (e) => {
-      if (e.target === backdrop) giveBack();
-    });
-    ring.append(backdrop);
     const pill = list.some((i) => i.pill);
     const where = slots(list.length, pill);
     // Choices with long names sit in a short list above the mascot.
@@ -1099,20 +1139,26 @@ export function initFeed(host: FeedHost) {
     setCaption(top, "", "");
     focus = -1;
     setFocus(Math.min(first, list.length - 1), true);
-    ringOpenedAt = performance.now();
     host.sound("bloom", 0.3);
     host.bump(900);
     if (!reduced() && !calm()) squash([[1, 1], [1.08, 0.92, 0.3], [0.97, 1.04, 0.65], [1, 1]], 320);
     // Take the keyboard, so arrows, numbers, Enter and Esc work straight away.
     if (!devNoFocus) void host.win.setFocus().catch(() => {});
-    armRingTimer();
+    // Once it has bloomed, only the buttons, the list and the line under the mascot take the
+    // mouse: a click anywhere else goes to the app behind, and the circle stays open.
+    window.clearTimeout(ringTimer);
+    ringTimer = window.setTimeout(() => ringEl === ring && phase === "ring" && void setStage("parts", ringParts()), reduced() ? 200 : 520 + list.length * 34);
   }
 
-  function armRingTimer() {
-    window.clearTimeout(ringTimer);
-    ringTimer = window.setTimeout(() => {
-      if (phase === "ring") giveBack();
-    }, RING_IDLE_MS);
+  /** The rectangles the fan takes on the stage: each button with its label, the list, the field and the caption. */
+  function ringParts(): number[][] {
+    if (!ringEl) return [];
+    const rects = [...ringEl.querySelectorAll(".feed-item:not(.row), .feed-label span, .feed-list, .feed-field")].map((e) => rectOf(e, 6));
+    const m = middle();
+    const box = el.parentElement!.getBoundingClientRect();
+    // The caption changes with the button in focus: keep the widest it can be.
+    rects.push([Math.floor(m.x - 214), Math.floor(box.top + 200), 428, 64]);
+    return rects;
   }
 
   function setFocus(i: number, silent = false) {
@@ -1132,7 +1178,6 @@ export function initFeed(host: FeedHost) {
     const top = captionEl?.firstElementChild?.textContent ?? "";
     const [strong, rest] = items[i].caption ?? [items[i].label, items[i].hint];
     setCaption(top, strong, rest);
-    armRingTimer();
   }
 
   /** Move along the fan: -1 to the left, +1 to the right. */
@@ -1265,7 +1310,9 @@ export function initFeed(host: FeedHost) {
       input.value = "";
       next(value);
     });
-    input.addEventListener("input", armRingTimer);
+    input.addEventListener("input", () => {
+      if (stageMode === "parts" && phase === "ring") void setStage("parts", ringParts());
+    });
     ringEl?.append(field);
     inputEl = input;
     setCaption(action.label, opt.label, `${opt.hint}. Enter to go`);
@@ -1409,12 +1456,6 @@ export function initFeed(host: FeedHost) {
     window.setTimeout(() => old.remove(), 190);
   }
 
-  function armCardTimer() {
-    window.clearTimeout(cardTimer);
-    cardTimer = window.setTimeout(() => {
-      if (phase === "card" && !draggingOut) void finish();
-    }, CARD_IDLE_MS);
-  }
 
   function closeButton() {
     const x = h("button", "feed-card-close");
@@ -1479,7 +1520,6 @@ export function initFeed(host: FeedHost) {
               detail.textContent = "Copied";
               window.setTimeout(() => (detail.textContent = row.detail), 1100);
             });
-            armCardTimer();
           });
         }
         if (row.fraction !== undefined) {
@@ -1589,7 +1629,7 @@ export function initFeed(host: FeedHost) {
     draggingOut = false;
     cardEl?.classList.remove("dragging");
     face("neutral");
-    if (!dropped || phase !== "card") return armCardTimer();
+    if (!dropped || phase !== "card") return;
     // It landed somewhere: the card has done its job.
     host.sound("pop", 0.3);
     host.play("wave");
@@ -1640,7 +1680,6 @@ export function initFeed(host: FeedHost) {
     face("happy");
     lookAt(0, -120);
     host.bump(2600);
-    armCardTimer();
     await wait(reduced() ? 200 : 700);
     if (mine !== session || cardEl !== card) return;
     lookAt(null);
@@ -1727,10 +1766,14 @@ export function initFeed(host: FeedHost) {
 
   // ---------- The end ----------
 
-  /** Put everything away and let the mascot get on with its life. */
-  async function finish() {
+  /**
+   * Put everything away and let the mascot get on with its life. While the music player is
+   * open (and `all` is not asked for), the mascot stays where it is, out with the player.
+   */
+  async function finish(all = false) {
     const mine = ++session;
-    phase = "idle";
+    const stay = !all && host.playerOpen();
+    phase = stay ? "held" : "idle";
     clearRing();
     hideProgress();
     closeCard();
@@ -1741,6 +1784,13 @@ export function initFeed(host: FeedHost) {
     face("neutral");
     paths = [];
     info = null;
+    if (stay) {
+      // The player is still open beside the mascot: stay out with it, where it is.
+      await wait(reduced() ? 0 : 220);
+      if (mine !== session) return;
+      await setStage("box");
+      return;
+    }
     if (home) {
       // Hop back to where it stood, with the whole stage showing so the hop is not cut off.
       await wait(200);
@@ -1816,12 +1866,6 @@ export function initFeed(host: FeedHost) {
     }
   });
 
-  // The user went to another window while the fan was open: give the files back.
-  void host.win
-    .onFocusChanged(({ payload: focused }) => {
-      if (!focused && phase === "ring" && !devNoFocus && performance.now() - ringOpenedAt > 700) giveBack();
-    })
-    .catch(() => {});
 
   // ---------- Listening ----------
 
@@ -1915,5 +1959,12 @@ export function initFeed(host: FeedHost) {
     if (waiting) window.setTimeout(() => void feed(waiting.paths, waiting.source), 1200);
   }
 
-  return { listen: start, abandon };
+  return {
+    listen: start,
+    abandon,
+    onPlayer,
+    closeAll,
+    /** Only the music player is up: the mascot may bob along to it where it stands. */
+    held: () => phase === "held",
+  };
 }

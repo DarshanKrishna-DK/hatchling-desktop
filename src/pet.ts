@@ -58,8 +58,13 @@ let lofi: LofiHandle | null = null;
 type WatchPhase = "off" | "watching" | "protest" | "asleep";
 let watchPhase: WatchPhase = "off";
 
-/** True from the moment files are fed until the result card is gone. */
+/**
+ * True while the mascot is out for something: files fed, the actions circle, a card, or the
+ * music player. It does not walk, nap or wander then, and it does not go home until it is over.
+ */
 let feeding = false;
+/** The music player window is open. */
+let playerOpen = false;
 
 // ---------- The box inside the window ----------
 
@@ -274,7 +279,9 @@ const restState = () => (watchPhase === "watching" ? "watch" : watchPhase === "p
 
 /** Play a move. `quiet` skips the sound (used for the mascot's own idle moves). */
 function doMove(name: string, quiet = false) {
-  if (hidden || feeding) return;
+  // While only the music player is out, the mascot may still dance along where it stands; it
+  // does not walk off or fall asleep beside an open card.
+  if (hidden || (feeding && !(feed.held() && name !== "walk" && name !== "sleep"))) return;
   if (name === "walk") return void walk(true);
   if (name === "sleep") return goToSleep(!quiet);
   if (asleep) {
@@ -899,9 +906,16 @@ function onCursor(c: { x: number; y: number }) {
 let down: { x: number; y: number } | null = null;
 let dragging = false;
 
+/** The mascot was pressed while its circle or a card was open: on release, everything closes. */
+let downWhileOut = false;
+
 el.addEventListener("pointerdown", (ev) => {
   const e = ev as PointerEvent;
-  if (e.button !== 0 || feeding) return;
+  if (e.button !== 0) return;
+  if (feeding) {
+    downWhileOut = !!onMascot(e.clientX, e.clientY);
+    return;
+  }
   if (e.composedPath().some((n) => n instanceof HTMLAnchorElement)) return; // the badge is a link
   // Beside the mascot, inside its box: not a click on it. (On Windows such a click never gets
   // here, it goes to the app behind; this is for the moment between two looks, and for macOS.)
@@ -943,6 +957,11 @@ function onDropped(p: { x: number; y: number }) {
 }
 
 window.addEventListener("pointerup", () => {
+  if (downWhileOut) {
+    downWhileOut = false;
+    feed.closeAll();
+    return;
+  }
   // A press and release without moving is a click: it opens the actions circle.
   if (down && !dragging && !feeding) {
     if (asleep) {
@@ -1112,6 +1131,8 @@ const feed = initFeed({
     else if (id === "walk") void walk(true);
     else doMove(id);
   },
+  playerOpen: () => playerOpen,
+  closePlayer: () => void invoke("lofi_player", { open: false }).catch(() => {}),
   begin() {
     feeding = true;
     lookAhead();
@@ -1159,7 +1180,8 @@ async function main() {
   lofi = startLofi({
     el,
     zoom: ZOOM,
-    free: () => !asleep && !hidden && !walking && !dragging && !feeding && watchPhase === "off",
+    // Bobbing along in place is fine while only the music player is out with the mascot.
+    free: () => !asleep && !hidden && !walking && !dragging && (!feeding || feed.held()) && watchPhase === "off",
     calm: () => calm,
     reduced: () => reduced,
     asleep: () => asleep,
@@ -1173,6 +1195,12 @@ async function main() {
     showMascot(e.payload.mascotId);
   });
   await listen<string>("pet:move", (e) => doMove(e.payload));
+  await listen<boolean>("lofi:player", (e) => {
+    playerOpen = e.payload;
+    feed.onPlayer(playerOpen);
+  });
+  playerOpen = await invoke<boolean>("lofi_player_open").catch(() => false);
+  if (playerOpen) feed.onPlayer(true);
   await listen<{ x: number; y: number }>("pet:cursor", (e) => onCursor(e.payload));
   await listen<boolean>("pet:over", (e) => {
     overNow = e.payload;
