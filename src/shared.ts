@@ -31,6 +31,11 @@ export interface Settings {
   brand: boolean;
   /** The tag is hidden. */
   hideTag: boolean;
+  /** Focus coach: the small timer ring beside the mascot shows. */
+  focusRing: boolean;
+  /** The daily summary comes up by itself at `summaryAt` ("18:00"). */
+  summaryOn: boolean;
+  summaryAt: string;
 }
 
 /** What the app says about who is signed in (see src-tauri/src/access.rs). */

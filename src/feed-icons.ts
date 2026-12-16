@@ -110,6 +110,18 @@ const P: Record<string, string> = {
   corner: '<path d="M5 5v14h14"/><path d="M19 5 9.500 14.500"/><path d="M9.500 9.500v5h5"/>',
   make: '<path d="M12 3l1.8 5.200L19 10l-5.2 1.800L12 17l-1.8-5.200L5 10l5.2-1.800z"/><path d="M18.5 15.500v4"/><path d="M16.5 17.500h4"/>',
   volume: '<path d="M4 9.500v5h3.500L12 18V6L7.5 9.500z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.500a7.5 7.5 0 0 1 0 11"/>',
+  // A bell: Remind me.
+  bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  // A target: Focus.
+  focus: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
+  // A sun: Today.
+  sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 3v2"/><path d="M12 19v2"/><path d="M3 12h2"/><path d="M19 12h2"/><path d="m5.6 5.6 1.4 1.4"/><path d="m17 17 1.4 1.4"/><path d="m5.6 18.4 1.4-1.4"/><path d="m17 7 1.4-1.4"/>',
+  play: '<path d="M8 5.5v13l10.5-6.5z"/>',
+  skip: '<path d="M6 5.5v13l9-6.5z"/><path d="M18 5v14"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2.2"/>',
+  ring: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 8 8"/>',
+  // Two mascots, one turning into the other: Switch mascot.
+  swap: '<path d="M8.5 4c2.8 0 4.5 2.300 4.5 6s-1.700 6-4.500 6S4 13.700 4 10s1.700-6 4.500-6z"/><path d="M15.5 8.3c2.700.400 4.500 2.700 4.500 6.200 0 3.700-1.700 5.500-4.500 5.500-1.800 0-3.200-.800-3.900-2.300"/><path d="M7.200 9.500v.300"/><path d="M9.800 9.500v.300"/>',
   // Six dots: this can be dragged.
   grip: '<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',
 };

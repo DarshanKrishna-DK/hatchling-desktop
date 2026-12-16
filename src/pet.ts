@@ -28,6 +28,7 @@ import "get-hatchling/element";
 import "@fontsource-variable/inter";
 import "./styles/pet.css";
 import "./styles/feed.css";
+import "./styles/planner.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { currentMonitor, cursorPosition, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
@@ -37,6 +38,8 @@ import { GUNDU_JSON } from "./gundu";
 import { getSettings, LOOPS, prefersReducedMotion, routeLinksToBrowser, type AccessView, type MascotEl, type Settings } from "./shared";
 import { createSfx, type SfxName } from "./sfx/sfx";
 import { startLofi, type LofiHandle } from "./lofi/controller";
+import { initPlanner } from "./planner/pet-planner";
+import gunduPicture from "../src-tauri/icons/128x128@2x.png";
 
 const el = document.getElementById("mascot") as MascotEl;
 const win = getCurrentWindow();
@@ -65,6 +68,8 @@ let watchPhase: WatchPhase = "off";
 let feeding = false;
 /** The music player window is open. */
 let playerOpen = false;
+/** A focus session runs: the mascot sits calmly with a focused face, and does not walk or wave by itself. */
+let focusing = false;
 
 // ---------- The box inside the window ----------
 
@@ -487,7 +492,7 @@ async function goHome(asked = false) {
 async function walk(asked = false) {
   // Stay here stops the mascot's own strolls; a walk the user asks for still goes out and back.
   if ((stay && !asked) || reduced || !free()) return;
-  if (!asked && (calm || wander === "never")) return;
+  if (!asked && (calm || focusing || wander === "never")) return;
   const [pos, mon] = await Promise.all([boxPos(), currentMonitor()]);
   const size = boxSize();
   if (!mon) return;
@@ -770,7 +775,7 @@ function scheduleLife() {
 
 function lifeTick() {
   scheduleLife();
-  if (asleep || hidden || walking || reduced || dragging || feeding || watchPhase !== "off") return;
+  if (asleep || hidden || walking || reduced || dragging || feeding || focusing || watchPhase !== "off") return;
   // Somewhere else than where the user put it (a stroll was cut short): go back first.
   if (homeSpot && !stay) {
     void boxPos().then((p) => {
@@ -809,7 +814,7 @@ let followTimer = 0;
 let lastCursor: { x: number; y: number } | null = null;
 
 const mayFollow = () =>
-  !asleep && !hidden && !feeding && !walking && !dragging && !reduced && watchPhase === "off" &&
+  !asleep && !hidden && !feeding && !focusing && !walking && !dragging && !reduced && watchPhase === "off" &&
   el.state !== "sleep" && performance.now() >= followFrom;
 
 /** Look at the cursor again in `ms`, from where it is then. */
@@ -992,7 +997,7 @@ function onHover(over: boolean) {
   }
   // One wave for each visit, and not again until the pointer has been away for a moment.
   if (greeted || performance.now() - leftAt < 1500) return;
-  if (down || dragging || feeding || hidden || reduced || walking || watchPhase !== "off") return;
+  if (down || dragging || feeding || focusing || hidden || reduced || walking || watchPhase !== "off") return;
   greeted = true;
   doMove("wave", calm);
 }
@@ -1024,6 +1029,45 @@ function showMascot(id: string | null) {
   }
 }
 
+/** The mascot a switch is on its way to (see `swapTo`), so the settings that follow do not cut to it. */
+let swappingTo: string | null | undefined = undefined;
+
+/**
+ * Switch to another mascot with a short hatch: the old one shrinks away into a little pop, the
+ * new one grows out of it. Never a hard cut. With reduced motion, a quick fade.
+ */
+async function swapTo(id: string | null) {
+  if (id === currentId || id === swappingTo) return;
+  swappingTo = id;
+  const soft = reduced || calm;
+  await el
+    .animate(
+      soft ? [{ opacity: 1 }, { opacity: 0 }] : [{ transform: "scale(1)", opacity: 1 }, { transform: "scale(1.06, 0.94)", opacity: 1, offset: 0.35 }, { transform: "scale(0.55)", opacity: 0 }],
+      { duration: soft ? 180 : 320, easing: "cubic-bezier(0.55, 0, 1, 0.45)", fill: "forwards" },
+    )
+    .finished.catch(() => {});
+  if (swappingTo !== id) return; // another switch came after this one
+  sound("shellPop", 0.35);
+  const ready = new Promise<void>((resolve) => {
+    const done = () => resolve();
+    el.addEventListener("hatchling:ready", done, { once: true });
+    el.addEventListener("hatchling:error", done, { once: true });
+    window.setTimeout(done, 5000);
+  });
+  showMascot(id);
+  await ready;
+  if (swappingTo !== id) return;
+  swappingTo = undefined;
+  el.getAnimations().forEach((a) => a.cancel());
+  el.animate(
+    soft ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: "scale(0.55)", opacity: 0 }, { transform: "scale(1.08)", opacity: 1, offset: 0.6 }, { transform: "scale(0.98)", offset: 0.82 }, { transform: "scale(1)", opacity: 1 }],
+    { duration: soft ? 220 : 520, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+  );
+  if (!soft) sound("sparkle", 0.3);
+  bump(1600);
+  for (const ms of [300, 900]) window.setTimeout(() => hit.refresh(), ms);
+}
+
 /** Pull the camera back a little so jumps and spins stay inside the small window. */
 const ZOOM = 1.3;
 
@@ -1042,6 +1086,7 @@ el.addEventListener("hatchling:ready", () => {
     }
   }
   if (watchPhase === "watching") watchLoop();
+  if (focusing && !feeding) stage()?.mascot?.setExpression?.("focused");
   bump(2500);
   // The new mascot fades in and its badge settles under its feet: read its shape as it does.
   for (const ms of [300, 900, 1800]) window.setTimeout(() => hit.refresh(), ms);
@@ -1089,7 +1134,9 @@ function applySettings(s: Settings, first = false) {
     document.documentElement.toggleAttribute("data-hide-tag", s.hideTag);
     hitSoon(60);
   }
-  if (first || s.mascotId !== currentId) showMascot(s.mascotId);
+  if (first) showMascot(s.mascotId);
+  else if (s.mascotId !== currentId && s.mascotId !== swappingTo) void swapTo(s.mascotId);
+  planner.setRing(s.focusRing);
   if (calmChanged && calm) walking?.cancel();
   if (first || calmChanged) scheduleLife();
 }
@@ -1133,6 +1180,16 @@ const feed = initFeed({
   },
   playerOpen: () => playerOpen,
   closePlayer: () => void invoke("lofi_player", { open: false }).catch(() => {}),
+  focus: () => planner.focus(),
+  focusDo: (what, minutes) => planner.focusDo(what, minutes),
+  focusRing: () => planner.focusRing(),
+  open: (what) => planner.open(what),
+  mascot: () => ({ id: currentId, gundu: gunduPicture }),
+  dev(word) {
+    if (word === "remind" || word === "summary") planner.open(word);
+    else if (word.startsWith("focus:")) planner.focusDo("start", Number(word.slice(6)) || 25);
+    else if (word === "focus-stop") planner.focusDo("stop");
+  },
   begin() {
     feeding = true;
     lookAhead();
@@ -1144,6 +1201,7 @@ const feed = initFeed({
   },
   end() {
     feeding = false;
+    planner.free();
     setState(restState());
     bump(1200);
     scheduleLife();
@@ -1155,6 +1213,38 @@ const feed = initFeed({
     const held = heldWatch;
     heldWatch = [];
     for (const m of held) onWatch(m);
+  },
+});
+
+// ---------- Reminders, focus and today (src/planner) ----------
+
+const planner = initPlanner({
+  present: (o) => feed.present(o),
+  close: () => feed.close(),
+  busy: () => feed.busy(),
+  hidden: () => hidden,
+  sound,
+  play: (name) => setState(name),
+  wake() {
+    if (!asleep) return;
+    asleep = false;
+    setState("idle");
+    resumeFollow(900);
+  },
+  setFocusing(on) {
+    focusing = on;
+    if (on) {
+      walking?.cancel();
+      lookAhead();
+    }
+    // The face waits while a card is up: the card sets its own, and the end of it sets this again.
+    if (!feeding) stage()?.mascot?.setExpression?.(on ? "focused" : "neutral");
+    bump(600);
+  },
+  box: document.querySelector(".stage") as HTMLElement,
+  music() {
+    const st = lofi?.state();
+    return { playing: st?.status === "playing", mood: st?.track?.mood ?? null };
   },
 });
 
@@ -1192,7 +1282,7 @@ async function main() {
   await listen<Settings>("pet:settings", (e) => applySettings(e.payload));
   await listen<{ mascotId: string | null }>("pet:mascot", (e) => {
     asleep = false;
-    showMascot(e.payload.mascotId);
+    void swapTo(e.payload.mascotId);
   });
   await listen<string>("pet:move", (e) => doMove(e.payload));
   await listen<boolean>("lofi:player", (e) => {
@@ -1218,6 +1308,7 @@ async function main() {
       setMode("off");
     } else {
       bump(1500);
+      void planner.shown();
     }
   });
   await listen<{ idle: boolean; near: boolean; moved: boolean }>("pet:presence", (e) => {
@@ -1233,7 +1324,7 @@ async function main() {
     // A nap the user asked for ends only once the cursor has been away and comes back.
     if (asleep && !near) wakeArmed = true;
     if (asleep && near && moved && wakeArmed) return wake();
-    if (idle && !asleep) return goToSleep();
+    if (idle && !asleep && !focusing) return goToSleep();
     if (near && !asleep) breathe(LOW_HOLD_AWAKE);
   });
   // The user dragged the mascot somewhere and let go: that spot is home from now on.
@@ -1244,6 +1335,7 @@ async function main() {
   // The very first start: where it stands is home.
   if (!homeSpot) void boxPos().then(setHome);
   await feed.listen();
+  await planner.start();
 }
 
 void main();

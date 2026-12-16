@@ -24,6 +24,8 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { currentMonitor, cursorPosition, type Window as TauriWindow } from "@tauri-apps/api/window";
 import { icon } from "./feed-icons";
 import { CIRCLE_ACTIONS } from "./circle";
+import { closeSheet } from "./planner/pickers";
+import { FOCUS_CHOICES, leftLabel, mascotChoices, parseMinutes, type FocusTimer, type SavedMascot } from "./planner/model";
 import type { SfxName } from "./sfx/sfx";
 import type { MascotEl, StageLike } from "./shared";
 
@@ -114,7 +116,20 @@ export interface FeedHost {
   /** The music player window is open (it sits beside the mascot, see lofi.rs). */
   playerOpen(): boolean;
   closePlayer(): void;
+  /** Focus coach: the timer as it stands, a step ("start", "pause", "resume", "skip", "stop"), and the ring. */
+  focus(): FocusTimer;
+  focusDo(what: string, minutes?: number): void;
+  focusRing(): boolean;
+  /** Open one of the cards pet.ts keeps: Remind me, or Today. */
+  open(what: "remind" | "summary"): void;
+  /** The mascot on the desktop now (null for Gundu), and a picture of Gundu for the switcher. */
+  mascot(): { id: string | null; gundu: string };
+  /** Dev builds: a word for pet.ts (see `dev`). */
+  dev(word: string): void;
 }
+
+/** What kind of card is up, for what may take its place (see `busy`). */
+export type CardKind = "result" | "form" | "alert" | "summary" | "focus";
 
 export interface CircleState {
   /** The pinned actions, in order (six at most). */
@@ -146,6 +161,9 @@ interface RingItem {
   quiet?: boolean;
   /** A switch that is on. */
   on?: boolean;
+  /** A row with a picture: the image, or null for a letter (`letter`). */
+  thumb?: string | null;
+  letter?: string;
   /** What the line under the mascot says for this one, if not its label and hint. */
   caption?: [string, string];
   /** A fixed place in the fan, in degrees from straight up (negative is left). */
@@ -750,6 +768,9 @@ export function initFeed(host: FeedHost) {
         ? { label: "Music player", hint: "Playing. Moods, tracks and volume", icon: "music", run: openMusic }
         : { label: "Play music", hint: "Music for your mood, made on this computer", icon: "music", run: openMusic },
       make: { label: "Make", hint: "A QR code, a password or a colour", icon: "make", run: () => void openMake(reopen) },
+      remind: { label: "Remind me", hint: "I remind you at the time you pick", icon: "bell", run: () => host.open("remind") },
+      focus: focusItem(reopen),
+      summary: { label: "Today", hint: "What we did today", icon: "sun", run: () => host.open("summary") },
       workbench: { label: "Workbench", hint: "Sign a PDF, frame a screenshot, edit a photo", icon: "bench", run: () => void openBench("frame") },
       wave: { label: "Wave", hint: "Say hello", icon: "wave", run: act("wave") },
       dance: { label: "Dance", hint: "A little dance", icon: "dance", run: act("dance") },
@@ -757,7 +778,7 @@ export function initFeed(host: FeedHost) {
       walk: { label: "Walk", hint: "A few steps out and back again", icon: "walk", run: act("walk") },
       watch: { label: "Watch with me", hint: c.watch ? "On. I react to what you watch" : "Off. Turn it on and I watch along", icon: "watch", on: c.watch, run: act("watch") },
       wander: { label: "Wander", hint: `${WANDER_NAMES[c.wander]}. How often I stroll by myself`, icon: "compass", run: () => openWander(reopen) },
-      mascot: { label: "Change mascot", hint: "Pick another mascot in Settings", icon: "mascot", run: ask("settings") },
+      mascot: { label: "Switch mascot", hint: "Pick one of your mascots", icon: "swap", run: () => void openSwitcher(reopen) },
       settings: { label: "Settings", hint: "Change your mascot and how it works", icon: "settings", run: ask("settings") },
       hide: { label: "Hide", hint: "Go away for an hour", icon: "hide", quiet: true, run: ask("hide") },
     };
@@ -871,6 +892,184 @@ export function initFeed(host: FeedHost) {
     }));
     list.push({ label: "Back", hint: "Back to the circle", icon: "back", quiet: true, run: back });
     showRing(list, "Make", back);
+  }
+
+  // ---------- Focus ----------
+
+  /** The circle's Focus: a switch that is on while a session or a break runs. */
+  function focusItem(reopen: () => void): RingItem {
+    const t = host.focus();
+    if (t.phase === "idle") return { label: "Focus", hint: "A quiet session with a timer", icon: "focus", run: () => openFocus(reopen) };
+    const what = t.phase === "focus" ? "Focusing" : "On a break";
+    return { label: "Focus", hint: `${what}. ${leftLabel(t, Date.now())}`, icon: "focus", on: true, run: () => openFocus(reopen) };
+  }
+
+  /** How long to focus, or what to do with the session that runs. */
+  function openFocus(back: () => void) {
+    const t = host.focus();
+    const backItem: RingItem = { label: "Back", hint: "Back to the circle", icon: "back", quiet: true, run: back };
+    const step = (what: string) => () => {
+      host.focusDo(what);
+      void finish();
+    };
+    if (t.phase === "idle") {
+      const reopen = () => openFocus(back);
+      const list: RingItem[] = FOCUS_CHOICES.map((m) => ({
+        label: `${m} min`,
+        hint: "Focus",
+        pill: true,
+        primary: m === FOCUS_CHOICES[0],
+        caption: ["Focus", `${m} minutes, then a short break`] as [string, string],
+        run: () => {
+          host.focusDo("start", m);
+          void finish();
+        },
+      }));
+      list.push({
+        label: "Custom",
+        hint: "Focus",
+        pill: true,
+        caption: ["Focus", "Pick your own length"],
+        run: () =>
+          showField({
+            top: "Focus",
+            label: "Minutes",
+            hint: "From 1 to 180",
+            placeholder: "Minutes, like 40",
+            back: reopen,
+            submit(value) {
+              const m = parseMinutes(value);
+              if (m === null) return false;
+              host.focusDo("start", m);
+              void finish();
+              return true;
+            },
+          }),
+      });
+      list.push(backItem);
+      return showRing(list, "Focus", back, 0);
+    }
+    const paused = t.pausedLeft !== null;
+    const inBreak = t.phase === "break";
+    const ring = host.focusRing();
+    const list: RingItem[] = [
+      paused
+        ? { label: "Resume", hint: inBreak ? "Carry on with the break" : "Carry on focusing", icon: "play", primary: true, run: step("resume") }
+        : { label: "Pause", hint: "Stop the clock for now", icon: "pause", run: step("pause") },
+      { label: "Skip", hint: inBreak ? "End the break now" : "End this session now and take the break", icon: "skip", run: step("skip") },
+      { label: "Stop", hint: inBreak ? "End the break" : "End the session. The time so far still counts", icon: "stop", run: step("stop") },
+      {
+        label: ring ? "Hide ring" : "Show ring",
+        hint: ring ? "Hide the small timer beside me" : "Show the small timer beside me",
+        icon: "ring",
+        run: () => {
+          void invoke("set_planner", { focusRing: !ring }).catch(() => {});
+          void finish();
+        },
+      },
+      backItem,
+    ];
+    showRing(list, `${inBreak ? "Break" : "Focus"} · ${leftLabel(t, Date.now())}`, back, 0);
+  }
+
+  // ---------- Switch mascot ----------
+
+  /** The account's mascots, Gundu first, as a list with pictures. */
+  async function openSwitcher(back: () => void) {
+    const mine = session;
+    const saved = await invoke<SavedMascot[]>("access_saved").catch(() => [] as SavedMascot[]);
+    if (mine !== session) return;
+    let shown = "";
+    const draw = (list: SavedMascot[], note: string) => {
+      const key = JSON.stringify(list.map((m) => [m.id, m.name, Boolean(m.thumbnail)]));
+      if (key === shown) return;
+      shown = key;
+      const { id: current, gundu } = host.mascot();
+      const choices = mascotChoices(list, current, gundu);
+      const items: RingItem[] = choices.map((c) => ({
+        label: c.name,
+        hint: c.current ? "On your desktop now" : `Switch to ${c.name}`,
+        row: true,
+        thumb: c.thumbnail,
+        letter: c.name.trim().charAt(0).toUpperCase() || "M",
+        primary: c.current,
+        caption: ["Switch mascot", c.current ? `${c.name} is on your desktop` : note || `Switch to ${c.name}`] as [string, string],
+        run: () => {
+          if (!c.current) void invoke("set_mascot", { id: c.id }).catch(() => {});
+          void finish();
+        },
+      }));
+      items.push({ label: "Back", hint: "Back to the circle", icon: "back", quiet: true, at: -78, run: back });
+      const at = Math.max(0, choices.findIndex((c) => c.current));
+      void makeRoom({ ...ringNeed(), t: -(150 + Math.min(choices.length, 8) * 42) }).then(() => {
+        if (mine !== session) return;
+        place();
+        showRing(items, "Switch mascot", back, at);
+      });
+    };
+    draw(saved, saved.length ? "" : "Mascots you save on get-hatchling.com show up here");
+    // Fresh names and pictures from the site. The list is drawn again only if they changed.
+    const fresh = await invoke<SavedMascot[]>("access_mascots").catch(() => null);
+    if (fresh && mine === session && phase === "ring" && ringEl?.dataset.page === "switch") draw(fresh, fresh.length ? "" : "Mascots you save on get-hatchling.com show up here");
+  }
+
+  // ---------- A short typed answer in the fan ----------
+
+  /** A field at the top of the fan. `submit` returns false when the answer will not do. */
+  function showField(o: { top: string; label: string; hint: string; placeholder: string; back: () => void; secret?: boolean; optional?: boolean; submit(value: string): boolean | void }) {
+    const backItem: RingItem = { label: "Back", hint: "Pick something else", icon: "back", quiet: true, at: -62, run: o.back };
+    showRing([backItem], o.top, o.back);
+    const field = h("form", "feed-field");
+    const input = h("input");
+    input.type = o.secret ? "password" : "text";
+    input.placeholder = o.placeholder;
+    input.setAttribute("aria-label", o.label);
+    input.autocomplete = o.secret ? "new-password" : "off";
+    input.spellcheck = false;
+    field.append(input);
+    if (o.secret) {
+      // Show or hide what was typed.
+      const eye = h("button", "feed-eye");
+      eye.type = "button";
+      eye.setAttribute("aria-label", "Show what I typed");
+      eye.append(icon("eye", 16));
+      eye.addEventListener("click", () => {
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        eye.replaceChildren(icon(show ? "eyeoff" : "eye", 16));
+        eye.setAttribute("aria-label", show ? "Hide what I typed" : "Show what I typed");
+        input.focus();
+      });
+      field.append(eye);
+    }
+    const go = h("button", "feed-go");
+    go.type = "submit";
+    go.setAttribute("aria-label", "Go");
+    go.append(icon("go", 18));
+    field.append(go);
+    const nope = () =>
+      void field.animate([{ transform: "translate(-50%, -50%)" }, { transform: "translate(calc(-50% - 5px), -50%)" }, { transform: "translate(calc(-50% + 5px), -50%)" }, { transform: "translate(-50%, -50%)" }], { duration: 220 });
+    field.addEventListener("submit", (e) => {
+      e.preventDefault();
+      // A password is used just as it was typed.
+      const value = o.secret ? input.value : input.value.trim();
+      if (!value && !o.optional) return nope();
+      if (o.submit(value) === false) {
+        host.sound("error", 0.2);
+        setCaption(o.top, o.label, `${o.hint}. Enter to go`);
+        return nope();
+      }
+      host.sound("pop", 0.35);
+      // What was typed leaves the page with the field.
+      input.value = "";
+    });
+    input.addEventListener("input", () => {
+      if (stageMode === "parts" && phase === "ring") void setStage("parts", ringParts());
+    });
+    ringEl?.append(field);
+    inputEl = input;
+    setCaption(o.top, o.label, `${o.hint}. Enter to go`);
+    window.setTimeout(() => input.focus(), 60);
   }
 
   /** It is still busy with the last thing. */
@@ -1071,6 +1270,7 @@ export function initFeed(host: FeedHost) {
     onBack = back;
     place();
     const ring = h("div", "feed-ring");
+    if (top === "Switch mascot") ring.dataset.page = "switch";
     ring.setAttribute("role", "menu");
     ring.setAttribute("aria-label", "What to do with these files");
     const pill = list.some((i) => i.pill);
@@ -1080,10 +1280,24 @@ export function initFeed(host: FeedHost) {
     if (panel) ring.append(panel);
     list.forEach((item, i) => {
       if (item.row && panel) {
-        const b = h("button", `feed-item row${item.primary ? " primary" : ""}`);
+        const b = h("button", `feed-item row${item.primary ? " primary" : ""}${item.thumb !== undefined ? " has-pic" : ""}`);
         b.type = "button";
         b.setAttribute("role", "menuitem");
         b.tabIndex = -1;
+        if (item.thumb !== undefined) {
+          const pic = h("span", "feed-row-pic");
+          if (item.thumb) {
+            const img = h("img");
+            img.alt = "";
+            img.decoding = "async";
+            img.draggable = false;
+            img.src = item.thumb;
+            pic.append(img);
+          } else {
+            pic.textContent = item.letter ?? "";
+          }
+          b.append(pic);
+        }
         b.append(h("span", "feed-row-name", item.label));
         if (i < 9) b.append(h("span", "feed-key", String(i + 1)));
         b.addEventListener("pointerenter", () => setFocus(i, true));
@@ -1271,52 +1485,7 @@ export function initFeed(host: FeedHost) {
       return;
     }
     // A short text answer (which pages, a password): a field at the top of the fan.
-    showRing([{ ...backItem, at: -62 }], action.label, back);
-    const field = h("form", "feed-field");
-    const input = h("input");
-    input.type = opt.secret ? "password" : "text";
-    input.placeholder = opt.placeholder;
-    input.setAttribute("aria-label", opt.label);
-    input.autocomplete = opt.secret ? "new-password" : "off";
-    input.spellcheck = false;
-    field.append(input);
-    if (opt.secret) {
-      // Show or hide what was typed.
-      const eye = h("button", "feed-eye");
-      eye.type = "button";
-      eye.setAttribute("aria-label", "Show what I typed");
-      eye.append(icon("eye", 16));
-      eye.addEventListener("click", () => {
-        const show = input.type === "password";
-        input.type = show ? "text" : "password";
-        eye.replaceChildren(icon(show ? "eyeoff" : "eye", 16));
-        eye.setAttribute("aria-label", show ? "Hide what I typed" : "Show what I typed");
-        input.focus();
-      });
-      field.append(eye);
-    }
-    const go = h("button", "feed-go");
-    go.type = "submit";
-    go.setAttribute("aria-label", "Go");
-    go.append(icon("go", 18));
-    field.append(go);
-    field.addEventListener("submit", (e) => {
-      e.preventDefault();
-      // A password is used just as it was typed.
-      const value = opt.secret ? input.value : input.value.trim();
-      if (!value && !opt.optional) return void field.animate([{ transform: "translate(-50%, -50%)" }, { transform: "translate(calc(-50% - 5px), -50%)" }, { transform: "translate(calc(-50% + 5px), -50%)" }, { transform: "translate(-50%, -50%)" }], { duration: 220 });
-      host.sound("pop", 0.35);
-      // What was typed leaves the page with the field.
-      input.value = "";
-      next(value);
-    });
-    input.addEventListener("input", () => {
-      if (stageMode === "parts" && phase === "ring") void setStage("parts", ringParts());
-    });
-    ringEl?.append(field);
-    inputEl = input;
-    setCaption(action.label, opt.label, `${opt.hint}. Enter to go`);
-    window.setTimeout(() => input.focus(), 60);
+    showField({ top: action.label, label: opt.label, hint: opt.hint, placeholder: opt.placeholder, back, secret: opt.secret, optional: opt.optional, submit: (value) => next(value) });
   }
 
   // ---------- Work ----------
@@ -1450,6 +1619,14 @@ export function initFeed(host: FeedHost) {
     const old = cardEl;
     cardEl = null;
     cardFiles = [];
+    cardKind = "result";
+    cardEscape = true;
+    cardWatch?.disconnect();
+    cardWatch = null;
+    closeSheet();
+    const gone = cardGone;
+    cardGone = null;
+    gone?.();
     if (!old) return;
     if (fast || reduced()) return void old.remove();
     old.animate([{ opacity: 1, transform: "translate(-50%, 0) scale(1)" }, { opacity: 0, transform: "translate(-50%, 8px) scale(0.94)" }], { duration: 180, easing: "ease-in", fill: "forwards" });
@@ -1635,6 +1812,98 @@ export function initFeed(host: FeedHost) {
     host.play("wave");
     host.bump(1800);
     window.setTimeout(() => void finish(), 500);
+  }
+
+  // ---------- Cards of other parts of the app (reminders, focus, today) ----------
+
+  /** What the card up now is, and what happens when it goes. */
+  let cardKind: CardKind = "result";
+  let cardGone: (() => void) | null = null;
+  let cardEscape = true;
+  let cardWatch: ResizeObserver | null = null;
+
+  /**
+   * Show a card above the mascot, the way the result of a feed comes up, but rising softly
+   * instead of being spat out. Resolves false when the mascot is busy (eating, working) or hidden.
+   * `onGone` runs once when the card goes, however it goes.
+   */
+  async function present(o: {
+    kind: CardKind;
+    card: HTMLDivElement;
+    focus?: () => void;
+    /** Take the keyboard (the user asked for this card). Off for cards that come by themselves. */
+    keys?: boolean;
+    move?: string;
+    face?: string;
+    sound?: [SfxName, number];
+    escape?: boolean;
+    onGone?: () => void;
+  }): Promise<boolean> {
+    if (host.flags().hidden || phase === "eating" || phase === "working") return false;
+    const mine = ++session;
+    clearRing(true);
+    closeCard(true);
+    hideNote();
+    if (!active) {
+      if (!noticing) host.begin();
+      active = true;
+    }
+    noticing = false;
+    paths = [];
+    info = null;
+    phase = "card";
+    await setStage("full");
+    if (mine !== session) return false;
+    const card = o.card;
+    card.style.visibility = "hidden";
+    layer.append(card);
+    cardEl = card;
+    cardKind = o.kind;
+    cardEscape = o.escape !== false;
+    cardGone = o.onGone ?? null;
+    place();
+    const r = card.getBoundingClientRect();
+    await makeRoom({ l: -r.width / 2 - 12, t: -(88 + r.height + 14), r: r.width / 2 + 12, b: 100 });
+    if (mine !== session || cardEl !== card) return false;
+    place();
+    card.style.visibility = "";
+    if (o.move) host.play(o.move);
+    if (o.sound) host.sound(o.sound[0], o.sound[1]);
+    if (o.face) face(o.face);
+    if (reduced()) {
+      card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
+    } else {
+      card.animate(
+        [
+          { transform: "translate(-50%, 14px) scale(0.9)", opacity: 0 },
+          { transform: "translate(-50%, -3px) scale(1.01)", opacity: 1, offset: 0.7 },
+          { transform: "translate(-50%, 0) scale(1)", opacity: 1 },
+        ],
+        { duration: 380, easing: EASE },
+      );
+      squash([[1, 1], [1.05, 0.95, 0.35], [0.98, 1.03, 0.7], [1, 1]], 380);
+    }
+    host.bump(2200);
+    if (o.keys) {
+      await host.win.setFocus().catch(() => {});
+      o.focus?.();
+    }
+    await wait(reduced() ? 120 : 400);
+    if (mine !== session || cardEl !== card) return true;
+    // Only the mascot and the card stay; the rest of the stage lets the desktop through.
+    // The card can grow (a line of help, a picker): follow it.
+    void setStage("parts", [rectOf(card)]);
+    let last = "";
+    cardWatch = new ResizeObserver(() => {
+      if (cardEl !== card) return;
+      const rect = rectOf(card);
+      const key = rect.join(",");
+      if (key === last) return;
+      last = key;
+      void setStage("parts", [rect]);
+    });
+    cardWatch.observe(card);
+    return true;
   }
 
   /** The work is done: spit the card out. */
@@ -1856,6 +2125,7 @@ export function initFeed(host: FeedHost) {
         cancel();
       }
     } else if (phase === "card" || phase === "note") {
+      if (e.key === "Escape" && phase === "card" && !cardEscape) return;
       if (e.key === "Escape") {
         e.preventDefault();
         void finish();
@@ -1895,6 +2165,8 @@ export function initFeed(host: FeedHost) {
       inputEl.form?.requestSubmit();
     } else if (cmd === "close") {
       void finish();
+    } else {
+      host.dev(word);
     }
   }
 
@@ -1966,5 +2238,12 @@ export function initFeed(host: FeedHost) {
     closeAll,
     /** Only the music player is up: the mascot may bob along to it where it stands. */
     held: () => phase === "held",
+    present,
+    /** Put the card (or the circle) away. */
+    close: () => void finish(),
+    /** Something is up: a card, the circle, a feed. */
+    busy: () => phase !== "idle" && phase !== "held",
+    /** The card up now, if one is. */
+    cardKind: () => (phase === "card" && cardEl ? cardKind : null),
   };
 }
