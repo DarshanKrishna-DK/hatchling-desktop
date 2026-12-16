@@ -1,7 +1,8 @@
 import { defineConfig } from "vite";
 import { resolve } from "node:path";
 
-// Two pages: the transparent mascot window (index.html) and the settings window (settings.html).
+// Three pages: the transparent mascot window (index.html), the settings window (settings.html)
+// and the lofi mini player (lofi.html).
 // Everything, including the get-hatchling 3D engine chunks and fonts, is bundled locally.
 export default defineConfig({
   clearScreen: false,
@@ -16,6 +17,7 @@ export default defineConfig({
       input: {
         main: resolve(import.meta.dirname, "index.html"),
         settings: resolve(import.meta.dirname, "settings.html"),
+        lofi: resolve(import.meta.dirname, "lofi.html"),
       },
     },
   },

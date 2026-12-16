@@ -1,0 +1,248 @@
+/* Lofi with your mascot, in the settings window. Uses the tokens of settings.css. */
+.lofi-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.lofi-bar .btn.primary {
+  min-width: 92px;
+}
+.lofi-row {
+  margin: 12px 0 0;
+}
+.lofi .privacy {
+  margin-top: 10px;
+}
+.lofi[data-status="playing"] .lofi-row,
+.lofi .lofi-row:has(.switch[aria-checked="true"]) {
+  background: #fff;
+  border-color: var(--line);
+}
+
+/* Volume: one track with a filled part, as in the mini player. */
+.lofi input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: transparent;
+  border-radius: 999px;
+  cursor: pointer;
+  --fill: 60%;
+}
+.lofi input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--ink) var(--fill), var(--paper-deep) var(--fill));
+}
+.lofi input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgb(17 17 16 / 0.25);
+  transition: transform 180ms var(--ease);
+}
+.lofi input[type="range"]:hover::-webkit-slider-thumb,
+.lofi input[type="range"]:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+.lofi input[type="range"]:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 2px;
+}
+
+/* One choice out of a few: small pills, the chosen one filled. */
+.lofi-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lofi-choice {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 30px;
+  padding: 0 12px;
+  font: 500 12px/1 var(--font-sans);
+  color: var(--ink-soft);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 180ms var(--ease),
+    border-color 180ms var(--ease),
+    color 180ms var(--ease),
+    transform 180ms var(--ease);
+}
+.lofi-choice:hover {
+  border-color: var(--coral);
+  background: var(--coral-tint);
+}
+.lofi-choice:active {
+  transform: translateY(1px);
+}
+.lofi-choice:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 2px;
+}
+.lofi-choice[aria-checked="true"] {
+  color: #fff;
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+/* The collection. */
+.lofi-collection-field {
+  margin-top: 14px;
+  gap: 8px;
+}
+.lofi-collection-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lofi-tracks {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 268px;
+  overflow-y: auto;
+  background: var(--paper);
+  border: 1px solid var(--line-soft);
+  border-radius: 16px;
+  scrollbar-width: thin;
+}
+.lofi-track {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 12px;
+  transition: background-color 180ms var(--ease);
+}
+.lofi-track:hover,
+.lofi-track[data-current="true"] {
+  background: #fff;
+}
+.lofi-track-play {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 8px;
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.lofi-track-play:focus-visible,
+.lofi-track-like:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: -2px;
+}
+.lofi-track-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--muted);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  transition:
+    background-color 180ms var(--ease),
+    border-color 180ms var(--ease),
+    color 180ms var(--ease);
+}
+.lofi-track-play:hover .lofi-track-mark {
+  color: var(--ink);
+  border-color: #c9c4ba;
+}
+.lofi-track[data-current="true"] .lofi-track-mark {
+  color: #fff;
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.lofi-track svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+.lofi-track-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+}
+.lofi-track[data-current="true"] .lofi-track-name {
+  font-weight: 600;
+}
+.lofi-track-meta {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.lofi-track-like {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-right: 2px;
+  padding: 0;
+  color: var(--faint);
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  transition:
+    background-color 180ms var(--ease),
+    color 180ms var(--ease);
+}
+.lofi-track-like svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.lofi-track-like:hover {
+  color: var(--coral-deep);
+  background: var(--coral-tint);
+}
+.lofi-track-like[aria-pressed="true"] {
+  color: var(--coral);
+}
+.lofi-track-like[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+.lofi-empty {
+  padding: 14px 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+#lofi-note[data-kind="ok"] {
+  color: var(--green);
+}

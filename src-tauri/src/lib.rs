@@ -6,6 +6,7 @@ mod feed;
 mod feeding;
 mod hook;
 mod idle;
+mod lofi;
 mod watch;
 
 use config::Config;
@@ -381,12 +382,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let corner = MenuItem::with_id(app, "corner", "Move to the corner", true, None::<&str>)?;
     let update = MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Hatchling", true, None::<&str>)?;
+    let lofi_menu = lofi::tray_menu(app)?;
 
     let menu = Menu::with_items(
         app,
         &[
             &change,
             &pick,
+            &lofi_menu,
             &PredefinedMenuItem::separator(app)?,
             &watch,
             &sound,
@@ -480,6 +483,9 @@ fn on_menu(app: &AppHandle, id: &str) {
             app.exit(0);
         }
         other => {
+            if lofi::on_menu(app, other) {
+                return;
+            }
             if let Some(m) = other.strip_prefix("move:") {
                 if st.hidden.load(Ordering::SeqCst) {
                     show_pet(app);
@@ -695,7 +701,13 @@ pub fn run() {
             feeding::feed_ready,
             feeding::set_feed,
             feeding::feed_pick_folder,
-            feeding::feed_call_action
+            feeding::feed_call_action,
+            lofi::lofi_player,
+            lofi::lofi_place,
+            lofi::lofi_pick_save_path,
+            lofi::lofi_write_wav,
+            lofi::media_watch,
+            lofi::media_control
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -728,6 +740,7 @@ pub fn run() {
             if let Some(win) = pet(&handle) {
                 let _ = win.show();
             }
+            lofi::setup(&handle);
             build_tray(&handle)?;
             start_hook(&handle);
             spawn_presence(&handle);
@@ -764,6 +777,7 @@ pub fn run() {
                         }
                         save_soon(app);
                     }
+                    lofi::pet_moved(app);
                 }
                 // Another screen, another scale: cut the window to shape again.
                 WindowEvent::ScaleFactorChanged { .. } => {

@@ -35,6 +35,7 @@ import { initFeed } from "./feed";
 import { GUNDU_JSON } from "./gundu";
 import { getSettings, LOOPS, prefersReducedMotion, routeLinksToBrowser, type MascotEl, type Settings } from "./shared";
 import { createSfx, type SfxName } from "./sfx/sfx";
+import { startLofi, type LofiHandle } from "./lofi/controller";
 
 const el = document.getElementById("mascot") as MascotEl;
 const win = getCurrentWindow();
@@ -49,6 +50,8 @@ let hidden = false;
 let asleep = false;
 let walking: { cancel: () => void } | null = null;
 let currentId: string | null = null;
+/** Lofi with your mascot (src/lofi). Set once the page is up. */
+let lofi: LofiHandle | null = null;
 
 /** Watch with me: off, watching a video, protesting a pause, or napping after giving up. */
 type WatchPhase = "off" | "watching" | "protest" | "asleep";
@@ -101,6 +104,8 @@ const LOW_FPS_AWAKE = 12;
 const LOW_FPS_ASLEEP = 5;
 /** Protest stomps read better a little smoother than idle breathing. */
 const LOW_FPS_PROTEST = 24;
+/** Bobbing along to music. */
+const LOW_FPS_MUSIC = 24;
 /** After a move, breathe at the low frame rate for this long, then hold still (0 fps). */
 const LOW_HOLD_AWAKE = 6000;
 const LOW_HOLD_ASLEEP = 4000;
@@ -114,6 +119,7 @@ const stage = () => el.stage ?? null;
 function lowFps() {
   if (asleep) return LOW_FPS_ASLEEP;
   if (watchPhase === "protest") return LOW_FPS_PROTEST;
+  if (lofi?.grooving()) return LOW_FPS_MUSIC;
   return LOW_FPS_AWAKE;
 }
 
@@ -167,6 +173,8 @@ function breathe(ms: number) {
   // Protest stomps and reaction loops (crying, dancing) keep going: no hold. Plain watching holds
   // its pose after a moment, with a breath now and then (see glance), which halves the drawing.
   if (watchPhase === "protest" || (watchPhase === "watching" && reacting)) return;
+  // Bobbing along to music keeps going too.
+  if (lofi?.grooving()) return;
   if (watchPhase === "watching") ms = WATCH_HOLD;
   stillTimer = window.setTimeout(() => {
     if (mode === "low") setMode("still");
@@ -670,7 +678,11 @@ window.addEventListener("pointerup", () => {
   down = null;
 });
 
-window.addEventListener("contextmenu", (e) => e.preventDefault());
+// Right click: the mini player.
+window.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  lofi?.togglePlayer();
+});
 routeLinksToBrowser(document);
 
 // ---------- Which mascot ----------
@@ -785,6 +797,17 @@ async function main() {
   const [ox, oy] = await invoke<[number, number]>("feed_stage", { mode: "box" });
   setOffset(ox, oy);
   applySettings(await getSettings(), true);
+  lofi = startLofi({
+    el,
+    zoom: ZOOM,
+    free: () => !asleep && !hidden && !walking && !dragging && !feeding && watchPhase === "off",
+    calm: () => calm,
+    reduced: () => reduced,
+    asleep: () => asleep,
+    watching: () => watchPhase !== "off",
+    nudge: (ms) => bump(ms),
+    move: (name) => doMove(name, true),
+  });
   await listen<Settings>("pet:settings", (e) => applySettings(e.payload));
   await listen<{ mascotId: string | null }>("pet:mascot", (e) => {
     asleep = false;

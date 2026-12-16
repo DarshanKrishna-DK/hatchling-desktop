@@ -9,6 +9,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { findMascotId, GUNDU_JSON } from "./gundu";
 import { governPreview } from "./preview-governor";
+import { initLofiSettings } from "./lofi/settings-section";
 import { getSettings, routeLinksToBrowser, type MascotEl, type Settings, type WatchStatus } from "./shared";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -441,6 +442,7 @@ async function main() {
     watchStatus = e.payload;
     renderWatch();
   });
+  initLofiSettings();
   // Show the window once it has drawn, so it never flashes an empty frame.
   requestAnimationFrame(() => {
     void win
