@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The mascot window, the settings window, the lofi mini player and the workbench. App commands (get_settings, set_mascot, open_link, new_hook_token, play_move, set_watch, get_watch_status, open_privacy_settings, the feed_ commands, workbench_open and the bench_ commands, lofi_player, lofi_place, lofi_pick_save_path, lofi_write_wav, media_watch, media_control) are checked in Rust.",
-  "windows": ["main", "settings", "lofi", "workbench"],
+  "description": "The mascot window, the settings window, the lofi mini player, the workbench and the sign-in window. App commands are checked in Rust: while nobody on Lifetime is signed in, only the access_ commands and open_link work (see access.rs). App commands (the access_ commands, set_hit_mask, set_hide_tag, get_settings, set_mascot, open_link, new_hook_token, play_move, set_watch, get_watch_status, open_privacy_settings, the feed_ commands, workbench_open and the bench_ commands, lofi_player, lofi_place, lofi_pick_save_path, lofi_write_wav, media_watch, media_control) are checked in Rust.",
+  "windows": ["main", "settings", "lofi", "workbench", "gate"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

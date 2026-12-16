@@ -25,6 +25,26 @@ export interface Settings {
   version: string;
   configPath: string;
   feed: FeedSettings;
+  /** The name on the signed-in account. */
+  accountName: string | null;
+  /** The account may hide the "Made with Hatchling" tag (the server says so). */
+  brand: boolean;
+  /** The tag is hidden. */
+  hideTag: boolean;
+}
+
+/** What the app says about who is signed in (see src-tauri/src/access.rs). */
+export interface AccessView {
+  status: "signedOut" | "waiting" | "checking" | "free" | "open" | "offline";
+  name: string | null;
+  message: string | null;
+}
+
+/** A mascot saved on the signed-in account. */
+export interface SavedMascot {
+  id: string;
+  name: string;
+  thumbnail: string | null;
 }
 
 /** Feed me settings (see src-tauri/src/feeding.rs). */

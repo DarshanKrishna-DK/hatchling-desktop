@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 -1 60 62" fill="none">
+  <!-- Hatchling mark: a soft bean peeking out of a cracked egg. No text. -->
+  <defs>
+    <linearGradient id="hl-shell" x1="20" y1="30" x2="44" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF6B4F"/>
+      <stop offset="1" stop-color="#F0472A"/>
+    </linearGradient>
+    <linearGradient id="hl-body" x1="24" y1="16" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF8EF"/>
+      <stop offset="1" stop-color="#F3E4D2"/>
+    </linearGradient>
+  </defs>
+  <!-- the hatchling -->
+  <ellipse cx="32" cy="31" rx="14.5" ry="13.5" fill="url(#hl-body)"/>
+  <rect x="25.6" y="24.5" width="3.6" height="7.6" rx="1.8" fill="#111110"/>
+  <rect x="34.8" y="24.5" width="3.6" height="7.6" rx="1.8" fill="#111110"/>
+  <!-- lower shell with zig-zag crack -->
+  <path d="M12 36 L17 31 L22 36 L27 31 L32 36 L37 31 L42 36 L47 31 L52 36 A20 22 0 1 1 12 36 Z" fill="url(#hl-shell)"/>
+  <path d="M18 44 Q20 51 26 55" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- the popped-off cap -->
+  <g transform="rotate(-22 40 14)">
+    <path d="M27 17 L31 13.5 L35 17 L39 13.5 L43 17 L47 13.5 L51 17 A12 9.5 0 0 0 27 17 Z" fill="url(#hl-shell)"/>
+  </g>
+</svg>

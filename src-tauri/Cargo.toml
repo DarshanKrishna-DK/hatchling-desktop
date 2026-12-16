@@ -1,6 +1,6 @@
 [package]
 name = "hatchling-desktop"
-version = "0.3.1"
+version = "0.3.2"
 description = "Hatchling Desktop: your Hatchling mascot at the edge of your screen"
 authors = ["Hatchling"]
 edition = "2024"
@@ -25,6 +25,13 @@ getrandom = "0.4.4"
 
 tauri-plugin-autostart = "2.7.0"
 tauri-plugin-single-instance = "2.5.5"
+# Sign-in: talk to get-hatchling.com (the same HTTP stack the updater already uses), check the
+# server's signature on the plan (ring, already here through rustls) and keep the session in the
+# OS keychain (Windows Credential Manager, macOS Keychain).
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+ring = "0.17"
+keyring = "4.2"
 tauri-plugin-updater = "2.14.1"
 # Watch with me: the YAMNet audio classifier's 1 x 1 convolutions (pure Rust SIMD matrix products).
 matrixmultiply = "0.3"

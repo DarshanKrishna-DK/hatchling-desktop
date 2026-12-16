@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hatchling Desktop</title>
+    <script type="module" src="/src/gate.ts"></script>
+  </head>
+  <body>
+    <main class="gate" id="gate" data-status="loading">
+      <p class="gate-logo">
+        <img id="mark" alt="" width="40" height="40" draggable="false" />
+        <span>Hatchling</span>
+      </p>
+      <p class="eyebrow">Hatchling Desktop</p>
+      <div class="gate-copy" id="copy">
+        <h1 id="title"></h1>
+        <p class="gate-body" id="body"></p>
+        <p class="gate-who" id="who" hidden></p>
+      </div>
+      <div class="gate-buttons">
+        <button type="button" class="btn primary" id="primary" hidden></button>
+        <button type="button" class="btn" id="secondary" hidden></button>
+      </div>
+      <button type="button" class="link gate-link" id="tertiary" hidden></button>
+      <p class="status" id="status" role="status"></p>
+    </main>
+  </body>
+</html>
