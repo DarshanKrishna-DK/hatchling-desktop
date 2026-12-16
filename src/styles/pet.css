@@ -36,12 +36,13 @@ hatchling-mascot:active {
   cursor: grabbing;
 }
 
-/* The 3D picture leaves empty room under the mascot's feet, so the badge strip below it floated
-   about 20 px away. Lift the badge to sit just under the feet (and keep the small hover lift). */
+/* The 3D picture leaves empty room under the mascot's feet, and how much differs with the shape
+   and size. pet.ts measures where the feet really end and sets --badge-lift so the badge sits
+   just under them (and keeps the small hover lift). */
 hatchling-mascot::part(badge) {
-  transform: translateY(-16px);
+  transform: translateY(calc(-1 * var(--badge-lift, 16px)));
 }
 hatchling-mascot::part(badge):hover,
 hatchling-mascot::part(badge):focus-visible {
-  transform: translateY(-17px);
+  transform: translateY(calc(-1 * var(--badge-lift, 16px) - 1px));
 }

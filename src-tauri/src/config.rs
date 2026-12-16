@@ -24,6 +24,12 @@ pub struct Config {
     pub watch: bool,
     /// Last window position in physical pixels.
     pub position: Option<(i32, i32)>,
+    /// Stay here: the mascot never walks.
+    pub stay: bool,
+    /// How much it strolls when it may: "never", "sometimes" or "often".
+    pub wander: String,
+    /// Where the user put the mascot (physical pixels). Strolls and trips end here.
+    pub home: Option<(i32, i32)>,
     pub hook_enabled: bool,
     pub hook_port: u16,
     pub hook_token: String,
@@ -47,6 +53,9 @@ impl Default for Config {
             calm: false,
             watch: false,
             position: None,
+            stay: false,
+            wander: "sometimes".into(),
+            home: None,
             hook_enabled: true,
             hook_port: DEFAULT_HOOK_PORT,
             hook_token: String::new(),

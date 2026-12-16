@@ -6,6 +6,12 @@ export interface Settings {
   mascotId: string | null;
   sound: boolean;
   calm: boolean;
+  /** Stay here: no walking at all. */
+  stay: boolean;
+  /** How much the mascot strolls when it may. */
+  wander: "never" | "sometimes" | "often";
+  /** Where the user put the mascot (corner of its box, physical pixels). */
+  home: [number, number] | null;
   /** Watch with me (off by default). */
   watch: boolean;
   hookEnabled: boolean;

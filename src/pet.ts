@@ -30,7 +30,7 @@ import "./styles/pet.css";
 import "./styles/feed.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { currentMonitor, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
+import { currentMonitor, cursorPosition, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { initFeed } from "./feed";
 import { GUNDU_JSON } from "./gundu";
 import { getSettings, LOOPS, prefersReducedMotion, routeLinksToBrowser, type MascotEl, type Settings } from "./shared";
@@ -81,7 +81,11 @@ async function boxPos() {
   return { x: p.x + Math.round(off.x * dpr()), y: p.y + Math.round(off.y * dpr()) };
 }
 
+/** Until when a move of the window is our own doing, not the user dragging it. */
+let selfMoveUntil = 0;
+
 function setBoxPos(x: number, y: number) {
+  selfMoveUntil = performance.now() + 600;
   // The same whole-pixel offset as boxPos, so reading a place and setting it back never creeps.
   return win.setPosition(new PhysicalPosition(Math.round(x) - Math.round(off.x * dpr()), Math.round(y) - Math.round(off.y * dpr())));
 }
@@ -227,7 +231,7 @@ const restState = () => (watchPhase === "watching" ? "watch" : watchPhase === "p
 /** Play a move. `quiet` skips the sound (used for the mascot's own idle moves). */
 function doMove(name: string, quiet = false) {
   if (hidden || feeding) return;
-  if (name === "walk") return void walk();
+  if (name === "walk") return void walk(true);
   if (name === "sleep") return goToSleep();
   if (asleep) asleep = false;
   if (walking && name !== "idle") walking.cancel();
@@ -357,21 +361,65 @@ async function walkTo(targetX: number, opts: { targetY?: number; endFacing?: num
   return !wasCancelled;
 }
 
-/** The mascot's own short stroll along the edge. */
-async function walk() {
-  if (walking || asleep || hidden || reduced || feeding || watchPhase !== "off") return;
+// ---------- Home, Stay here and strolls ----------
+
+/** Stay here: no walking at all. */
+let stay = false;
+let wander: Settings["wander"] = "sometimes";
+/** Where the user put the mascot (corner of its box, physical pixels). Every stroll and trip ends here. */
+let homeSpot: { x: number; y: number } | null = null;
+
+function setHome(p: { x: number; y: number }) {
+  homeSpot = { x: p.x, y: p.y };
+  void invoke("set_home", { x: p.x, y: p.y }).catch(() => {});
+}
+
+/** True when the user is not at the computer right now and the cursor is not in the way. */
+async function clearOfUser(left: number, right: number, top: number, bottom: number, f: number) {
+  const idle = await invoke<number>("user_idle_seconds").catch(() => 0);
+  if (idle < 60) return false;
+  const c = await cursorPosition().catch(() => null);
+  if (!c) return true;
+  const room = 180 * f;
+  return c.x < left - room || c.x > right + room || c.y < top - room || c.y > bottom + room;
+}
+
+const free = () => !walking && !asleep && !hidden && !dragging && !feeding && watchPhase === "off";
+
+/** Walk back to where the user put the mascot, if it is somewhere else. */
+async function goHome() {
+  if (stay || !homeSpot || !free()) return;
+  if (!mayWalk()) return void setBoxPos(homeSpot.x, homeSpot.y).catch(() => {});
+  await walkTo(homeSpot.x, { targetY: homeSpot.y });
+}
+
+/**
+ * A short stroll: a few steps out along the edge, a pause, and back home. It never ends anywhere
+ * else. By itself the mascot only strolls when the user has been away from the keyboard and mouse
+ * for a minute and the cursor is not near its path; `asked` (the Walk action) skips that check.
+ */
+async function walk(asked = false) {
+  if (stay || reduced || !free()) return;
+  if (!asked && (calm || wander === "never")) return;
   const [pos, mon] = await Promise.all([boxPos(), currentMonitor()]);
   const size = boxSize();
   if (!mon) return;
   const f = mon.scaleFactor;
+  if (!homeSpot) setHome(pos);
+  const home = homeSpot!;
+  if (Math.hypot(pos.x - home.x, pos.y - home.y) > 12 * f) return void goHome();
   const minX = mon.workArea.position.x;
   const maxX = mon.workArea.position.x + mon.workArea.size.width - size.width;
   let dir = Math.random() < 0.5 ? -1 : 1;
-  const dist = rand(90, 240) * f;
+  const dist = rand(60, 150) * f;
   if (pos.x + dir * dist < minX || pos.x + dir * dist > maxX) dir = -dir;
   const target = Math.round(Math.min(maxX, Math.max(minX, pos.x + dir * dist)));
   if (Math.abs(target - pos.x) < 30 * f) return;
-  await walkTo(target, { whoosh: true });
+  if (!asked && !(await clearOfUser(Math.min(pos.x, target), Math.max(pos.x, target) + size.width, pos.y, pos.y + size.height, f))) return;
+  if (stay || !free()) return;
+  if (!(await walkTo(target, { whoosh: true }))) return; // picked up or fed on the way
+  await wait(rand(900, 2200));
+  await goHome();
 }
 
 // ---------- Watch with me ----------
@@ -387,7 +435,7 @@ let reacting: string | null = null;
 let watchGen = 0;
 
 /** Calm mode and reduced motion: no walking to the middle, express with the face only. */
-const mayWalk = () => !calm && !reduced;
+const mayWalk = () => !calm && !reduced && !stay;
 
 /** Reactions that are mostly body movement; calm mode and reduced motion skip them. */
 const BODY_ONLY = new Set(["dance", "clap", "cheer", "celebrate", "bounce"]);
@@ -451,8 +499,9 @@ async function startWatching() {
   }
   const g = await screenGeometry();
   if (!g || gen !== watchGen) return;
-  if (!home) home = after?.home ?? { x: g.pos.x, y: g.pos.y };
-  seat = after?.seat ?? { x: g.pos.x, y: g.bottomY };
+  if (!home) home = after?.home ?? homeSpot ?? { x: g.pos.x, y: g.pos.y };
+  // Stay here: it watches from where it stands.
+  seat = stay ? { x: g.pos.x, y: g.pos.y } : (after?.seat ?? { x: g.pos.x, y: g.bottomY });
   // Settle in the seat at the bottom edge (it usually sits there already).
   if (Math.abs(g.pos.y - seat.y) > 2 || Math.abs(g.pos.x - seat.x) > 8) {
     if (!mayWalk()) await setBoxPos(seat.x, seat.y).catch(() => {});
@@ -636,12 +685,20 @@ function scheduleLife() {
 function lifeTick() {
   scheduleLife();
   if (asleep || hidden || walking || reduced || dragging || feeding || watchPhase !== "off") return;
+  // Somewhere else than where the user put it (a stroll was cut short): go back first.
+  if (homeSpot && !stay) {
+    void boxPos().then((p) => {
+      if (homeSpot && Math.hypot(p.x - homeSpot.x, p.y - homeSpot.y) > 12 * dpr()) void goHome();
+    });
+  }
   const r = Math.random();
   if (calm) return doMove(r < 0.6 ? "look" : "wink", true);
-  if (r < 0.38) doMove("look", true);
-  else if (r < 0.62) doMove("wink", true);
-  else if (r < 0.72) doMove("wave", true);
-  else void walk();
+  // A stroll is rare, and rarer still unless the user asked for "often".
+  const stroll = stay || wander === "never" ? 0 : wander === "often" ? 0.26 : 0.08;
+  if (r < stroll) void walk();
+  else if (r < stroll + (1 - stroll) * 0.5) doMove("look", true);
+  else if (r < stroll + (1 - stroll) * 0.85) doMove("wink", true);
+  else doMove("wave", true);
 }
 
 // ---------- Pointer: drag to move, click to celebrate ----------
@@ -714,7 +771,80 @@ function showMascot(id: string | null) {
 /** Pull the camera back a little so jumps and spins stay inside the small window. */
 const ZOOM = 1.3;
 
+// ---------- The badge sits right under the feet ----------
+
+/** The room to leave between the lowest point of the mascot and the top of the badge, in CSS px. */
+const BADGE_GAP = 4;
+let badgeTimer = 0;
+
+/**
+ * Find the lowest drawn dot of the mascot (feet, or the body of a shape without feet) and lift
+ * the badge so its top is BADGE_GAP under it. Measured from the picture itself, so it is right
+ * for every shape and size. The soft shadow on the ground is left out of the measurement.
+ */
+function placeBadge() {
+  const root = el.shadowRoot;
+  const canvas = root?.querySelector("canvas");
+  const badge = root?.querySelector<HTMLElement>(".badge");
+  const st = stage();
+  if (!canvas || !badge || !st || !canvas.width || !canvas.height) return;
+  // Only when it stands still on both feet; a jump or a walk would give a wrong answer.
+  if (el.state !== "idle" || walking || feeding || asleep) {
+    window.clearTimeout(badgeTimer);
+    badgeTimer = window.setTimeout(placeBadge, 2500);
+    return;
+  }
+  const shadow = (st as { shadow?: { visible: boolean } }).shadow;
+  const shown = shadow?.visible;
+  let lowest = -1;
+  try {
+    if (shadow) shadow.visible = false;
+    st.renderFrame();
+    // Read the picture back in the same breath as it was drawn.
+    const copy = document.createElement("canvas");
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    const ctx = copy.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+    ctx.drawImage(canvas, 0, 0);
+    const data = ctx.getImageData(0, 0, copy.width, copy.height).data;
+    rows: for (let y = copy.height - 1; y >= 0; y--) {
+      for (let x = 0; x < copy.width; x++) {
+        if (data[(y * copy.width + x) * 4 + 3] > 96) {
+          lowest = y;
+          break rows;
+        }
+      }
+    }
+  } catch {
+    lowest = -1;
+  } finally {
+    if (shadow && shown !== undefined) shadow.visible = shown;
+    st.renderFrame();
+  }
+  if (lowest < 0) return;
+  const box = canvas.getBoundingClientRect();
+  const feet = box.top + ((lowest + 1) / canvas.height) * box.height;
+  const lifted = parseFloat(el.style.getPropertyValue("--badge-lift")) || 16;
+  // Where the badge would be with no lift at all.
+  const top = badge.getBoundingClientRect().top + lifted;
+  const lift = Math.max(0, Math.min(90, Math.round((top - feet - BADGE_GAP) * 2) / 2));
+  el.style.setProperty("--badge-lift", `${lift}px`);
+}
+
+function placeBadgeSoon() {
+  // Once the first frames have settled, and again a little later in case a font or the
+  // high quality look changed the picture.
+  window.clearTimeout(badgeTimer);
+  badgeTimer = window.setTimeout(() => {
+    placeBadge();
+    badgeTimer = window.setTimeout(placeBadge, 2500);
+  }, 500);
+}
+window.addEventListener("resize", placeBadgeSoon);
+
 el.addEventListener("hatchling:ready", () => {
+  placeBadgeSoon();
   stage()?.setZoom?.(ZOOM);
   const id = el.getAttribute("mascot-id");
   if (id && el.recipe) {
@@ -752,8 +882,17 @@ el.addEventListener("hatchling:done", (e) => {
 
 function applySettings(s: Settings, first = false) {
   const calmChanged = s.calm !== calm;
+  const stayOn = s.stay && !stay;
   settings = s;
   calm = s.calm;
+  stay = s.stay;
+  wander = s.wander;
+  if (s.home) homeSpot = { x: s.home[0], y: s.home[1] };
+  if (stayOn) {
+    // Stay here means here: where it stands now is home.
+    walking?.cancel();
+    if (!first) void boxPos().then(setHome);
+  }
   sfx.setMuted(!s.sound);
   if (first || s.mascotId !== currentId) showMascot(s.mascotId);
   if (calmChanged && calm) walking?.cancel();
@@ -841,6 +980,17 @@ async function main() {
     if (idle && !asleep) return goToSleep();
     if (near && !asleep) breathe(LOW_HOLD_AWAKE);
   });
+  // The user dragged the mascot somewhere: that spot is home from now on.
+  let homeTimer = 0;
+  await win.onMoved(() => {
+    if (walking || feeding || watchPhase !== "off" || performance.now() < selfMoveUntil) return;
+    window.clearTimeout(homeTimer);
+    homeTimer = window.setTimeout(() => {
+      if (walking || feeding || watchPhase !== "off" || performance.now() < selfMoveUntil) return;
+      void boxPos().then(setHome);
+    }, 700);
+  });
+  if (!homeSpot) void boxPos().then(setHome);
   await feed.listen();
 }
 

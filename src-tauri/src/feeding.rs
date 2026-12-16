@@ -634,6 +634,10 @@ pub fn dev_command(app: &AppHandle, args: &[String]) {
         match a.strip_prefix("--feed-dev=") {
             // As if the shortcut was pressed.
             Some("call") => call(app, false),
+            // Stay here on or off, and back to the corner.
+            Some("stay:on") => crate::apply_stay(app, true),
+            Some("stay:off") => crate::apply_stay(app, false),
+            Some("corner") => crate::place_pet(app, true),
             // Play one of the mascot's moves, such as move:walk.
             Some(word) if word.starts_with("move:") => {
                 let _ = app.emit_to(PET, "pet:move", &word[5..]);

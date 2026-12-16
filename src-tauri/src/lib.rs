@@ -49,6 +49,7 @@ const TRAY_MOVES: &[(&str, &str)] = &[
 ];
 
 struct TrayItems {
+    stay: CheckMenuItem<Wry>,
     sound: CheckMenuItem<Wry>,
     calm: CheckMenuItem<Wry>,
     watch: CheckMenuItem<Wry>,
@@ -115,6 +116,9 @@ struct Settings {
     mascot_id: Option<String>,
     sound: bool,
     calm: bool,
+    stay: bool,
+    wander: String,
+    home: Option<(i32, i32)>,
     watch: bool,
     hook_enabled: bool,
     hook_port: Option<u16>,
@@ -131,6 +135,9 @@ fn settings_of(app: &AppHandle) -> Settings {
         mascot_id: cfg.mascot_id,
         sound: cfg.sound,
         calm: cfg.calm,
+        stay: cfg.stay,
+        wander: if matches!(cfg.wander.as_str(), "never" | "often") { cfg.wander.clone() } else { "sometimes".into() },
+        home: cfg.home,
         watch: cfg.watch,
         hook_enabled: cfg.hook_enabled,
         hook_port: *st.hook_port.lock().unwrap(),
@@ -246,6 +253,49 @@ fn apply_watch(app: &AppHandle, enabled: bool) {
     broadcast_settings(app);
 }
 
+/// Stay here: on, the mascot never walks. Kept across restarts.
+pub(crate) fn apply_stay(app: &AppHandle, on: bool) {
+    let st = state(app);
+    st.cfg.lock().unwrap().stay = on;
+    st.save();
+    st.with_tray(|t| {
+        let _ = t.stay.set_checked(on);
+    });
+    broadcast_settings(app);
+}
+
+#[tauri::command]
+fn set_stay(app: AppHandle, on: bool) {
+    apply_stay(&app, on);
+}
+
+/// How much the mascot strolls: "never", "sometimes" or "often".
+#[tauri::command]
+fn set_wander(app: AppHandle, level: String) -> Result<(), String> {
+    if !matches!(level.as_str(), "never" | "sometimes" | "often") {
+        return Err("Pick never, sometimes or often.".into());
+    }
+    let st = state(&app);
+    st.cfg.lock().unwrap().wander = level;
+    st.save();
+    broadcast_settings(&app);
+    Ok(())
+}
+
+/// The user put the mascot here (the corner of its box, physical pixels).
+#[tauri::command]
+fn set_home(app: AppHandle, x: i32, y: i32) {
+    let st = state(&app);
+    st.cfg.lock().unwrap().home = Some((x, y));
+    st.save();
+}
+
+/// Seconds since the keyboard or mouse was last used.
+#[tauri::command]
+fn user_idle_seconds() -> u64 {
+    idle::idle_seconds().unwrap_or(0)
+}
+
 fn send_move(app: &AppHandle, name: &str) {
     if state(app).hidden.load(Ordering::SeqCst) {
         return;
@@ -280,15 +330,23 @@ fn position_on_screen(win: &WebviewWindow, (x, y): (i32, i32)) -> bool {
     })
 }
 
-fn place_pet(app: &AppHandle, force_corner: bool) {
+pub(crate) fn place_pet(app: &AppHandle, force_corner: bool) {
     let Some(win) = pet(app) else { return };
-    let saved = state(app).cfg.lock().unwrap().position;
+    // Where the user put it, if they did; else where it last stood.
+    let st = state(app);
+    let saved = st.cfg.lock().map(|cfg| cfg.home.or(cfg.position)).unwrap_or(None);
     let pos = match saved {
         Some(p) if !force_corner && position_on_screen(&win, p) => Some(p),
         _ => corner_position(&win),
     };
     if let Some(pos) = pos {
         feeding::set_box_position(app, &win, pos);
+        if force_corner {
+            // Sent to the corner by the user: that is home now.
+            state(app).cfg.lock().unwrap().home = Some(pos);
+            state(app).save();
+            broadcast_settings(app);
+        }
     }
 }
 
@@ -376,6 +434,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let change = MenuItem::with_id(app, "change", "Change mascot…", true, None::<&str>)?;
     let sound = CheckMenuItem::with_id(app, "sound", "Sound", true, cfg.sound, None::<&str>)?;
     let calm = CheckMenuItem::with_id(app, "calm", "Calm mode", true, cfg.calm, None::<&str>)?;
+    let stay = CheckMenuItem::with_id(app, "stay", "Stay here", true, cfg.stay, None::<&str>)?;
     let watch = CheckMenuItem::with_id(app, "watch", "Watch with me", true, cfg.watch, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start at login", true, autostart_on, None::<&str>)?;
     let hide = MenuItem::with_id(app, "hide", "Hide for an hour", true, None::<&str>)?;
@@ -391,6 +450,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &pick,
             &lofi_menu,
             &PredefinedMenuItem::separator(app)?,
+            &stay,
             &watch,
             &sound,
             &calm,
@@ -421,7 +481,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     }
     builder.build(app)?;
 
-    *state(app).tray.lock().unwrap() = Some(TrayItems { sound, calm, watch, autostart, hide, update });
+    *state(app).tray.lock().unwrap() = Some(TrayItems { stay, sound, calm, watch, autostart, hide, update });
     Ok(())
 }
 
@@ -437,6 +497,11 @@ fn on_menu(app: &AppHandle, id: &str) {
                 // macOS: without Screen Recording it still watches and protests, but cannot hear.
                 open_settings(app);
             }
+        }
+        "stay" => {
+            let mut on = false;
+            st.with_tray(|t| on = t.stay.is_checked().unwrap_or(false));
+            apply_stay(app, on);
         }
         "sound" | "calm" => {
             // Check items flip themselves when clicked; read the new value.
@@ -689,6 +754,10 @@ pub fn run() {
             new_hook_token,
             play_move,
             set_watch,
+            set_stay,
+            set_wander,
+            set_home,
+            user_idle_seconds,
             get_watch_status,
             open_privacy_settings,
             feeding::feed_inspect,
