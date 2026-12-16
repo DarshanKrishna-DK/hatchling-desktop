@@ -2,6 +2,7 @@
 //!
 //! Windows: `%APPDATA%\com.get-hatchling.desktop\config.json`
 //! macOS:   `~/Library/Application Support/com.get-hatchling.desktop/config.json`
+//! A development build uses `com.get-hatchling.desktop.dev` instead (see `build_identifier`).
 //!
 //! The local hook token lives here too, so tools on the same machine can read it.
 

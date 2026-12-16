@@ -38,6 +38,14 @@ const NEAR_PX: f64 = 120.0;
 const PET: &str = "main";
 const SETTINGS: &str = "settings";
 
+/// The identifier this build runs under. The installed app keeps the one in tauri.conf.json.
+/// A development build adds `.dev`, so the two never share the one-copy-at-a-time lock (a
+/// development build left running would otherwise take every start of the installed app,
+/// and its sign-in, for itself), nor settings, nor web view data.
+fn build_identifier(configured: &str, development: bool) -> String {
+    if development { format!("{configured}.dev") } else { configured.to_string() }
+}
+
 /// Moves offered in the tray, with their menu labels.
 const TRAY_MOVES: &[(&str, &str)] = &[
     ("wave", "Wave"),
@@ -887,6 +895,9 @@ where
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    let identifier = build_identifier(&context.config().identifier, cfg!(debug_assertions));
+    context.config_mut().identifier = identifier;
     tauri::Builder::default()
         // Must be first: a second launch shows the running mascot instead of starting another.
         // `--settings` (on the first or a second launch) opens the settings window.
@@ -1064,11 +1075,31 @@ pub fn run() {
                 _ => {}
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running Hatchling Desktop")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 feeding::on_exit(app);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_identifier;
+
+    #[test]
+    fn a_development_build_never_shares_the_installed_apps_identifier() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let configured = conf["identifier"].as_str().unwrap();
+        assert_eq!(configured, "com.get-hatchling.desktop");
+        // The installed app keeps it: its settings, its lock and its updates stay where they are.
+        assert_eq!(build_identifier(configured, false), configured);
+        // A development build gets its own, so starting the installed app never reaches it.
+        let dev = build_identifier(configured, true);
+        assert_ne!(dev, configured);
+        assert_eq!(dev, "com.get-hatchling.desktop.dev");
+        // The lock is named after the identifier (tauri-plugin-single-instance: "<id>-sim").
+        assert_ne!(format!("{dev}-sim"), format!("{configured}-sim"));
+    }
 }
