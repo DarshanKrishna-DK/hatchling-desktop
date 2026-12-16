@@ -218,19 +218,6 @@ pub fn feed_inspect(paths: Vec<String>) -> feed::Inspection {
     feed::inspect(&paths)
 }
 
-/// How many pages a PDF has, and small pictures of the first ones, for putting pages in order.
-#[derive(Serialize)]
-pub struct PageStrip {
-    count: u32,
-    thumbs: Vec<String>,
-}
-
-#[tauri::command(async)]
-pub fn feed_page_thumbs(path: String) -> PageStrip {
-    let path = PathBuf::from(path);
-    PageStrip { count: feed::pdf::page_count(&path).unwrap_or(0), thumbs: native::pdf_page_thumbs(&path, 96, 60) }
-}
-
 /// Start an action. Progress and the result arrive as `feed://progress`, `feed://done` and
 /// `feed://failed`.
 #[tauri::command]

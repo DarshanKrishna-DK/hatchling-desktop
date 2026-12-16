@@ -5,9 +5,9 @@
 //! the usual quoting rules, and reads UTF-8, UTF-16 and the old western Windows encoding.
 
 use super::naming::{self, write_new};
-use super::{Ctx, Fail, Outcome, Report, Res, Row, fail, file_name};
+use super::{Ctx, Fail, Outcome, Res, fail};
 use serde_json::{Map, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 
 /// Tables are held in memory: refuse the very big ones.
@@ -326,115 +326,6 @@ pub fn csv_to_xlsx(input: &Path, ctx: &Ctx) -> Res<Outcome> {
     Ok(Outcome { outputs: vec![path], note: Some(format!("{}, {}", count(table.rows.len(), "row", "rows"), count(table.head.len(), "column", "columns"))), ..Default::default() })
 }
 
-/// Trim every cell, drop rows with nothing in them, rows that repeat an earlier row, and
-/// columns with nothing in them. Saved with commas, whatever the separator was.
-pub fn csv_clean(input: &Path, ctx: &Ctx) -> Res<Outcome> {
-    let text = read_text(input)?;
-    let sep = find_separator(&text);
-    let mut rows = parse_csv(&text, sep);
-    ctx.tick(0.3, "Cleaning")?;
-    let before = rows.len();
-    let width = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let mut trimmed = 0usize;
-    for row in &mut rows {
-        row.resize(width, String::new());
-        for cell in row.iter_mut() {
-            let t = cell.trim();
-            if t.len() != cell.len() {
-                trimmed += 1;
-                *cell = t.to_string();
-            }
-        }
-    }
-    rows.retain(|r| r.iter().any(|c| !c.is_empty()));
-    let empty = before - rows.len();
-    if rows.is_empty() {
-        return fail("This table is empty.");
-    }
-    // The first row names the columns and always stays.
-    let mut seen = HashSet::new();
-    let mut first = true;
-    let with_repeats = rows.len();
-    rows.retain(|r| std::mem::take(&mut first) || seen.insert(r.clone()));
-    let repeated = with_repeats - rows.len();
-    let keep: Vec<bool> = (0..width).map(|c| rows.iter().any(|r| !r[c].is_empty())).collect();
-    let columns = keep.iter().filter(|k| !**k).count();
-    if columns > 0 {
-        for row in &mut rows {
-            let mut k = keep.iter();
-            row.retain(|_| *k.next().unwrap());
-        }
-    }
-    if empty + repeated + trimmed + columns == 0 && sep == ',' {
-        return fail("This table is already clean.");
-    }
-    ctx.tick(0.8, "Saving")?;
-    let path = write_new(&ctx.dir_for(input), &format!("{}-clean", naming::stem(input)), "csv", write_csv(&rows).as_bytes())?;
-    let mut parts = Vec::new();
-    if repeated > 0 {
-        parts.push(count(repeated, "repeated row", "repeated rows"));
-    }
-    if empty > 0 {
-        parts.push(count(empty, "empty row", "empty rows"));
-    }
-    if columns > 0 {
-        parts.push(count(columns, "empty column", "empty columns"));
-    }
-    let note = if !parts.is_empty() {
-        format!("Removed {}", parts.join(", "))
-    } else if trimmed > 0 {
-        format!("Trimmed {}", count(trimmed, "cell", "cells"))
-    } else {
-        "Saved with commas".into()
-    };
-    Ok(Outcome { outputs: vec![path], note: Some(note), ..Default::default() })
-}
-
-/// A report card with a line for every column: what is in it and how full it is.
-pub fn csv_stats(input: &Path, ctx: &Ctx) -> Res<Outcome> {
-    const SHOWN: usize = 40;
-    let table = load_table(input)?;
-    let total = table.rows.len();
-    let mut rows = Vec::new();
-    let mut lines = vec![format!("{}: {}, {}", file_name(input), count(total, "row", "rows"), count(table.head.len(), "column", "columns"))];
-    for (c, name) in table.head.iter().enumerate().take(SHOWN) {
-        ctx.tick(0.1 + 0.8 * c as f32 / table.head.len() as f32, "")?;
-        let mut filled = 0usize;
-        let mut numbers: Vec<f64> = Vec::new();
-        let mut texts = HashMap::<&str, usize>::new();
-        for row in &table.rows {
-            match cell_of(&row[c]) {
-                Cell::Empty => continue,
-                Cell::Number(n) => numbers.push(n),
-                Cell::Bool(_) | Cell::Text(_) => {}
-            }
-            *texts.entry(row[c].trim()).or_insert(0) += 1;
-            filled += 1;
-        }
-        let detail = if filled == 0 {
-            "Empty".to_string()
-        } else if numbers.len() == filled {
-            let (min, max) = numbers.iter().fold((f64::MAX, f64::MIN), |(lo, hi), n| (lo.min(*n), hi.max(*n)));
-            let sum: f64 = numbers.iter().sum();
-            format!("Numbers · {} to {} · average {} · total {}", thousands(min), thousands(max), thousands(sum / numbers.len() as f64), thousands(sum))
-        } else {
-            let (top, times) = texts.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))).map(|(t, n)| (*t, *n)).unwrap();
-            let kinds = texts.len();
-            let short: String = if top.chars().count() > 24 { top.chars().take(23).chain(['…']).collect() } else { top.to_string() };
-            if times > 1 { format!("Text · {kinds} different · most often {short} ({times})") } else { format!("Text · {kinds} different") }
-        };
-        let missing = total - filled;
-        let detail = if missing > 0 && filled > 0 { format!("{detail} · {missing} empty") } else { detail };
-        lines.push(format!("{name}: {detail}"));
-        rows.push(Row { fraction: Some(if total == 0 { 0.0 } else { filled as f32 / total as f32 }), ..Row::new(name.clone(), detail) });
-    }
-    let mut footer = format!("{}, {}", count(total, "row", "rows"), count(table.head.len(), "column", "columns"));
-    if table.head.len() > SHOWN {
-        footer.push_str(&format!(". The first {SHOWN} are shown"));
-    }
-    Ok(Outcome { report: Some(Report { title: file_name(input), rows, footer }), text: Some(lines.join("\n")), quiet: true, ..Default::default() })
-}
-
 // ---------- JSON ----------
 
 fn load_json(path: &Path) -> Res<Value> {
@@ -456,34 +347,6 @@ pub fn json_format(input: &Path, ctx: &Ctx) -> Res<Outcome> {
     let lines = text.lines().count();
     let path = write_new(&ctx.dir_for(input), &format!("{}-formatted", naming::stem(input)), "json", text.as_bytes())?;
     Ok(Outcome { outputs: vec![path], note: Some(count(lines, "line", "lines")), ..Default::default() })
-}
-
-fn shape(v: &Value, depth: usize, values: &mut usize, deepest: &mut usize) {
-    *values += 1;
-    *deepest = (*deepest).max(depth);
-    match v {
-        Value::Array(a) => a.iter().for_each(|x| shape(x, depth + 1, values, deepest)),
-        Value::Object(o) => o.values().for_each(|x| shape(x, depth + 1, values, deepest)),
-        _ => {}
-    }
-}
-
-/// Say whether the file is valid JSON. A mistake comes back as a plain reason with its place.
-pub fn json_check(input: &Path, ctx: &Ctx) -> Res<Outcome> {
-    let value = load_json(input)?;
-    ctx.tick(0.7, "")?;
-    let (mut values, mut deepest) = (0, 0);
-    shape(&value, 1, &mut values, &mut deepest);
-    let top = match &value {
-        Value::Array(a) => format!("A list of {}", count(a.len(), "thing", "things")),
-        Value::Object(o) => format!("One thing with {}", count(o.len(), "name", "names")),
-        Value::String(_) => "One piece of text".into(),
-        Value::Number(_) => "One number".into(),
-        Value::Bool(_) => "True or false".into(),
-        Value::Null => "Nothing (null)".into(),
-    };
-    let rows = vec![Row::new("At the top", top), Row::new("Values in all", thousands(values as f64)), Row::new("Levels deep", deepest.to_string())];
-    Ok(Outcome { report: Some(Report { title: "Valid JSON".into(), rows, footer: format!("No mistakes in {}", file_name(input)) }), ..Default::default() })
 }
 
 fn flatten(prefix: &str, v: &Value, out: &mut Vec<(String, String)>) {
@@ -655,46 +518,7 @@ mod tests {
         // Numbers are stored as numbers, and the first row is frozen.
         assert!(sheet.contains("<v>25</v>") && sheet.contains("<v>3</v>"), "{sheet}");
         assert!(sheet.contains("<pane"), "{sheet}");
-        assert_eq!(crate::feed::sniff::kind_of(&out.outputs[0]), crate::feed::Kind::Other);
-    }
-
-    #[test]
-    fn csv_is_cleaned() {
-        let dir = TempDir::new("csv-clean");
-        let csv = dir.path("people.csv");
-        std::fs::write(&csv, PEOPLE.replace("member\r\n", "member,\r\n")).unwrap();
-        let out = run_now("csv.clean", &[csv], json!({})).unwrap();
-        assert_eq!(out.outputs[0].file_name().unwrap(), "people-clean.csv");
-        let text = std::fs::read_to_string(&out.outputs[0]).unwrap();
-        assert_eq!(text, "name,age,city,code,member\nAda,36,London,007,true\nGrace,45,\"New York, NY\",12,false\nLin,,\"said \"\"hi\"\"\",9,TRUE\n");
-        assert_eq!(out.note.as_deref(), Some("Removed 1 repeated row, 1 empty row, 1 empty column"));
-        // Clean already: nothing to do.
-        assert_eq!(run_now("csv.clean", &[out.outputs[0].clone()], json!({})).unwrap_err(), Fail::Msg("This table is already clean.".into()));
-        // Another separator is worth saving with commas.
-        let semi = dir.path("semi.csv");
-        std::fs::write(&semi, "a;b\n1;2\n").unwrap();
-        let out = run_now("csv.clean", &[semi], json!({})).unwrap();
-        assert_eq!(std::fs::read_to_string(&out.outputs[0]).unwrap(), "a,b\n1,2\n");
-        assert_eq!(out.note.as_deref(), Some("Saved with commas"));
-    }
-
-    #[test]
-    fn csv_stats_describe_each_column() {
-        let dir = TempDir::new("csv-stats");
-        let csv = dir.path("people.csv");
-        std::fs::write(&csv, PEOPLE).unwrap();
-        let out = run_now("csv.stats", &[csv], json!({})).unwrap();
-        let report = out.report.unwrap();
-        assert_eq!(report.title, "people.csv");
-        assert_eq!(report.footer, "4 rows, 5 columns");
-        assert_eq!(report.rows.len(), 5);
-        assert_eq!(report.rows[0].label, "name");
-        assert_eq!(report.rows[0].detail, "Text · 3 different · most often Ada (2)");
-        assert_eq!(report.rows[1].detail, "Numbers · 36 to 45 · average 39 · total 117 · 1 empty");
-        assert_eq!(report.rows[1].fraction, Some(0.75));
-        assert!(report.rows[3].detail.starts_with("Text · 3 different"), "{}", report.rows[3].detail);
-        assert!(out.text.unwrap().contains("age: Numbers"));
-        assert!(out.outputs.is_empty());
+        assert_eq!(crate::feed::sniff::kind_of(&out.outputs[0]), crate::feed::Kind::Sheet);
     }
 
     #[test]
@@ -710,17 +534,10 @@ mod tests {
         assert!(text.contains("café") && text.ends_with("}\n"));
         assert_eq!(out.note.as_deref(), Some("11 lines"));
 
-        let report = run_now("json.check", &[file], json!({})).unwrap().report.unwrap();
-        assert_eq!(report.title, "Valid JSON");
-        assert_eq!(report.rows[0].detail, "One thing with 3 names");
-        assert_eq!(report.rows[1].detail, "8");
-        assert_eq!(report.rows[2].detail, "4");
-
         let broken = dir.path("broken.json");
         std::fs::write(&broken, "{\n  \"a\": 1,\n  \"b\": ]\n}").unwrap();
-        let Fail::Msg(why) = run_now("json.check", &[broken.clone()], json!({})).unwrap_err() else { panic!() };
+        let Fail::Msg(why) = run_now("json.format", &[broken], json!({})).unwrap_err() else { panic!() };
         assert!(why.starts_with("This is not valid JSON. Line 3, column 8"), "{why}");
-        assert!(run_now("json.format", &[broken], json!({})).is_err());
     }
 
     #[test]

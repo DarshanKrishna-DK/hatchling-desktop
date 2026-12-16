@@ -39,7 +39,6 @@ interface Item {
 type OptSpec =
   | { kind: "choice"; id: string; label: string; choices: { value: string; label: string }[]; default: string; list?: boolean }
   | { kind: "text"; id: string; label: string; placeholder: string; hint: string; secret?: boolean; optional?: boolean }
-  | { kind: "order"; id: string; label: string; hint: string };
 interface Action {
   id: string;
   label: string;
@@ -228,7 +227,6 @@ const DOING: Record<string, string> = {
   "pdf.watermark": "Marking",
   "pdf.numbers": "Numbering",
   "pdf.delete": "Taking pages out",
-  "pdf.order": "Sorting pages",
   "pdf.pictures": "Finding pictures",
   "pdf.txt": "Reading",
   "img.crop": "Cropping",
@@ -258,7 +256,6 @@ const DOING: Record<string, string> = {
   "aud.info": "Listening",
   "make.qr": "Drawing",
   "make.password": "Rolling dice",
-  "make.gradient": "Mixing",
   "make.colour": "Point at a colour and hold still",
   "any.copy_path": "Copying",
 };
@@ -754,18 +751,16 @@ export function initFeed(host: FeedHost) {
       folder: { label: "Pick folder", hint: "Pick a folder to feed me", icon: "folder", run: ask("folder") },
       paste: { label: "Paste", hint: copied === 0 ? "Copy a file first, then I can eat it" : copied === 1 ? "Feed me the file you copied" : `Feed me the ${copied} files you copied`, icon: "copy", run: copied > 0 ? ask("clipboard", true) : nothingCopied },
       lofi: c.music ? { label: "Pause", hint: "Pause the music", icon: "pause", on: true, run: act("lofi") } : { label: "Play lofi", hint: "Soft music while you work", icon: "music", run: act("lofi") },
-      make: { label: "Make", hint: "A QR code, a password, a colour, a gradient", icon: "make", run: () => void openMake(reopen) },
+      make: { label: "Make", hint: "A QR code, a password or a colour", icon: "make", run: () => void openMake(reopen) },
       workbench: { label: "Workbench", hint: "Sign a PDF, frame a screenshot, edit a photo", icon: "bench", run: () => void openBench("frame") },
       wave: { label: "Wave", hint: "Say hello", icon: "wave", run: act("wave") },
       dance: { label: "Dance", hint: "A little dance", icon: "dance", run: act("dance") },
-      celebrate: { label: "Celebrate", hint: "Something went well", icon: "party", run: act("celebrate") },
       nap: { label: "Nap", hint: "Sleep until you come back", icon: "moon", run: act("nap") },
       walk: { label: "Walk", hint: "A few steps out and back again", icon: "walk", run: act("walk") },
       watch: { label: "Watch with me", hint: c.watch ? "On. I react to what you watch" : "Off. Turn it on and I watch along", icon: "watch", on: c.watch, run: act("watch") },
       wander: { label: "Wander", hint: `${WANDER_NAMES[c.wander]}. How often I stroll by myself`, icon: "compass", run: () => openWander(reopen) },
       mascot: { label: "Change mascot", hint: "Pick another mascot in Settings", icon: "mascot", run: ask("settings") },
       settings: { label: "Settings", hint: "Change your mascot and how it works", icon: "settings", run: ask("settings") },
-      corner: { label: "Go to the corner", hint: "Back to the corner of the screen", icon: "corner", run: ask("corner") },
       hide: { label: "Hide", hint: "Go away for an hour", icon: "hide", quiet: true, run: ask("hide") },
     };
     for (const id of Object.keys(all)) all[id].run = counted(id, all[id].run);
@@ -954,10 +949,6 @@ export function initFeed(host: FeedHost) {
   /** What Esc does on this page: go back a page, or give the files back. */
   let onBack: () => void = () => {};
   let inputEl: HTMLInputElement | null = null;
-  /** Keys for a panel in the fan (the page strip). Returns true when it took the key. */
-  let panelKeys: ((e: KeyboardEvent) => boolean) | null = null;
-  /** Dev builds: set the order in the page strip. */
-  let devOrder: ((value: string) => void) | null = null;
 
   /**
    * Slots in the fan for `n` things. Actions are numbered from the middle outwards, so the best
@@ -991,8 +982,6 @@ export function initFeed(host: FeedHost) {
   function clearRing(fast = false) {
     window.clearTimeout(ringTimer);
     inputEl = null;
-    panelKeys = null;
-    devOrder = null;
     const old = ringEl;
     const cap = captionEl;
     ringEl = null;
@@ -1242,7 +1231,6 @@ export function initFeed(host: FeedHost) {
       showRing(list, action.label, back, Math.max(0, opt.choices.findIndex((c) => c.value === opt.default)));
       return;
     }
-    if (opt.kind === "order") return void pickOrder(action, opt, back, next);
     // A short text answer (which pages, a password): a field at the top of the fan.
     showRing([{ ...backItem, at: -62 }], action.label, back);
     const field = h("form", "feed-field");
@@ -1288,123 +1276,6 @@ export function initFeed(host: FeedHost) {
     inputEl = input;
     setCaption(action.label, opt.label, `${opt.hint}. Enter to go`);
     window.setTimeout(() => input.focus(), 60);
-  }
-
-  /** Put the pages of a PDF in a new order: a strip of small pages to drag or move with the keys. */
-  function pickOrder(action: Action, opt: Extract<OptSpec, { kind: "order" }>, back: () => void, next: (value: string) => void) {
-    const mine = session;
-    const file = paths[0];
-    void (async () => {
-      await makeRoom({ ...ringNeed(), t: -400 });
-      if (mine !== session) return;
-      place();
-      showRing([{ label: "Back", hint: "Pick something else", icon: "back", quiet: true, at: -84, run: back }], action.label, back);
-      const strip = h("div", "feed-strip");
-      const grid = h("div", "feed-strip-grid");
-      grid.setAttribute("role", "listbox");
-      grid.setAttribute("aria-label", opt.label);
-      const go = h("button", "feed-strip-go");
-      go.type = "button";
-      go.append(h("span", "", "Save this order"), icon("go", 15));
-      strip.append(grid, go);
-      ringEl?.append(strip);
-      setCaption(action.label, opt.label, opt.hint);
-      const data = await invoke<{ count: number; thumbs: string[] }>("feed_page_thumbs", { path: file }).catch(() => ({ count: 0, thumbs: [] as string[] }));
-      if (mine !== session || !strip.isConnected) return;
-      if (data.count === 0 || data.count > data.thumbs.length) {
-        // Too many pages to show (or no pictures of them): type the order.
-        strip.remove();
-        return void pick({ ...action, options: [{ kind: "text", id: opt.id, label: opt.label, placeholder: "3, 1, 2", hint: "Every page, in the order you want" }] }, 0, {});
-      }
-      let order = Array.from({ length: data.count }, (_, i) => i + 1);
-      let at = 0;
-      const tiles = new Map<number, HTMLButtonElement>();
-      for (const n of order) {
-        const tile = h("button", "feed-page");
-        tile.type = "button";
-        tile.setAttribute("role", "option");
-        const img = h("img");
-        img.src = data.thumbs[n - 1];
-        img.alt = "";
-        img.draggable = false;
-        tile.append(img, h("span", "", String(n)));
-        tiles.set(n, tile);
-      }
-      const paint = (moved?: number) => {
-        // Keep each tile, so a moved page slides from where it was.
-        const before = new Map(order.map((n) => [n, tiles.get(n)!.getBoundingClientRect()]));
-        grid.replaceChildren(...order.map((n) => tiles.get(n)!));
-        order.forEach((n, i) => {
-          const tile = tiles.get(n)!;
-          tile.classList.toggle("focus", i === at);
-          tile.setAttribute("aria-selected", String(i === at));
-          tile.setAttribute("aria-label", `Page ${n}, now in place ${i + 1}`);
-          const was = before.get(n)!;
-          const now = tile.getBoundingClientRect();
-          if (!reduced() && was.width && (was.left !== now.left || was.top !== now.top)) {
-            tile.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)` }, { transform: "none" }], { duration: n === moved ? 0 : 220, easing: EASE });
-          }
-        });
-        tiles.get(order[at])?.scrollIntoView({ block: "nearest" });
-        armRingTimer();
-      };
-      const move = (from: number, to: number) => {
-        if (to < 0 || to >= order.length || from === to) return;
-        const [n] = order.splice(from, 1);
-        order.splice(to, 0, n);
-        at = to;
-        host.sound("click", 0.14);
-        paint(n);
-      };
-      const submit = () => {
-        if (order.every((n, i) => n === i + 1)) {
-          return void strip.animate([{ transform: "translate(-50%, 0)" }, { transform: "translate(calc(-50% - 5px), 0)" }, { transform: "translate(calc(-50% + 5px), 0)" }, { transform: "translate(-50%, 0)" }], { duration: 220 });
-        }
-        host.sound("pop", 0.35);
-        next(order.join(","));
-      };
-      go.addEventListener("click", submit);
-      // Drag a page over another to put it there.
-      let dragging: number | null = null;
-      grid.addEventListener("pointerdown", (e) => {
-        const tile = (e.target as HTMLElement).closest<HTMLButtonElement>(".feed-page");
-        if (!tile) return;
-        const i = order.findIndex((n) => tiles.get(n) === tile);
-        at = i;
-        dragging = order[i];
-        tile.classList.add("held");
-        grid.setPointerCapture(e.pointerId);
-        paint();
-      });
-      grid.addEventListener("pointermove", (e) => {
-        if (dragging === null) return;
-        const over = (document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.classList.contains("feed-page")) as HTMLButtonElement | undefined) ?? null;
-        if (!over || over === tiles.get(dragging)) return;
-        move(order.indexOf(dragging), order.findIndex((n) => tiles.get(n) === over));
-      });
-      const drop = () => {
-        if (dragging !== null) tiles.get(dragging)?.classList.remove("held");
-        dragging = null;
-      };
-      grid.addEventListener("pointerup", drop);
-      grid.addEventListener("pointercancel", drop);
-      panelKeys = (e) => {
-        const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "ArrowDown" ? 6 : e.key === "ArrowUp" ? -6 : 0;
-        if (step && e.shiftKey) move(at, Math.max(0, Math.min(order.length - 1, at + step)));
-        else if (step) {
-          at = Math.max(0, Math.min(order.length - 1, at + step));
-          paint();
-        } else if (e.key === "Enter") submit();
-        else return false;
-        return true;
-      };
-      devOrder = (value) => {
-        order = value.split(",").map(Number);
-        paint();
-      };
-      paint();
-      setCaption(action.label, opt.label, "Drag a page, or Shift and the arrow keys. Enter to save");
-    })();
   }
 
   // ---------- Work ----------
@@ -1912,7 +1783,6 @@ export function initFeed(host: FeedHost) {
         return onBack();
       }
       if (typing) return; // Enter submits the field
-      if (panelKeys?.(e)) return void e.preventDefault();
       const n = Number(e.key);
       if (e.key === "ArrowRight" || e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) moveFocus(1);
       else if (e.key === "ArrowLeft" || e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) moveFocus(-1);
@@ -1970,10 +1840,6 @@ export function initFeed(host: FeedHost) {
       inputEl.value = arg;
     } else if (cmd === "submit" && inputEl) {
       inputEl.form?.requestSubmit();
-    } else if (cmd === "order" && devOrder) {
-      devOrder(arg);
-    } else if (cmd === "submit" && panelKeys) {
-      panelKeys(new KeyboardEvent("keydown", { key: "Enter" }));
     } else if (cmd === "close") {
       void finish();
     }

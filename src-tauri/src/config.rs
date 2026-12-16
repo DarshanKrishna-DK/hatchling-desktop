@@ -54,7 +54,7 @@ pub const DEFAULT_FEED_SHORTCUT: &str = "Ctrl+Alt+H";
 /// The actions pinned around the mascot until the user picks their own.
 pub const DEFAULT_CIRCLE: [&str; 6] = ["stay", "files", "paste", "lofi", "make", "dance"];
 /// Every action the circle knows, pinned or in the list behind the "..." button.
-pub const CIRCLE_ACTIONS: [&str; 18] = ["stay", "files", "folder", "paste", "lofi", "make", "workbench", "wave", "dance", "celebrate", "nap", "walk", "watch", "wander", "mascot", "settings", "hide", "corner"];
+pub const CIRCLE_ACTIONS: [&str; 16] = ["stay", "files", "folder", "paste", "lofi", "make", "workbench", "wave", "dance", "nap", "walk", "watch", "wander", "mascot", "settings", "hide"];
 
 impl Default for Config {
     fn default() -> Self {

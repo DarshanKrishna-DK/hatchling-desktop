@@ -107,22 +107,6 @@ pub fn pdf_thumb(path: &Path, max: u32) -> Option<String> {
     super::images::thumb_of(&first?, max)
 }
 
-/// Small pictures of the first `limit` pages of a PDF, as data URLs, for the page strip.
-pub fn pdf_page_thumbs(path: &Path, max: u32, limit: u32) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut keep = |_: u32, _: u32, img: image::DynamicImage| -> Res<()> {
-        out.push(super::images::thumb_of(&img, max).unwrap_or_default());
-        Ok(())
-    };
-    #[cfg(windows)]
-    let _ = win::render_pdf(path, 24.0, Some(limit), &mut keep);
-    #[cfg(target_os = "macos")]
-    let _ = mac::render_pdf(path, 24.0, Some(limit), &mut keep);
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let _ = (&mut keep, limit);
-    out
-}
-
 // ---------- Actions built on the above ----------
 
 pub fn pdf_to_images(input: &Path, format: &str, ctx: &Ctx) -> Res<Outcome> {

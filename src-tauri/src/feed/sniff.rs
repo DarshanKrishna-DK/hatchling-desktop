@@ -1,14 +1,33 @@
 //! What kind of file is this? Decided by the first bytes of the file, not by its name.
 
+use super::office::{Family, OfficeKind};
 use super::Kind;
 use std::io::Read;
 use std::path::Path;
 
 /// Read the head of the file and say what it is.
+#[cfg(test)]
 pub fn kind_of(path: &Path) -> Kind {
+    kind_and_office(path).0
+}
+
+/// What the file is, and for office files which one (Word, PowerPoint, Excel and the rest).
+pub fn kind_and_office(path: &Path) -> (Kind, Option<OfficeKind>) {
     let mut head = [0u8; 8192];
     let n = std::fs::File::open(path).and_then(|mut f| f.read(&mut head)).unwrap_or(0);
-    kind_of_bytes(&head[..n], path)
+    let kind = kind_of_bytes(&head[..n], path);
+    // Office files are zips or old compound files inside, and RTF is text: look closer.
+    if matches!(kind, Kind::Zip | Kind::Other | Kind::Text) {
+        if let Some(k) = super::office::sniff_office(path) {
+            let kind = match k.family() {
+                Family::Words => Kind::Word,
+                Family::Slides => Kind::Slides,
+                Family::Tables => Kind::Sheet,
+            };
+            return (kind, Some(k));
+        }
+    }
+    (kind, None)
 }
 
 pub fn kind_of_bytes(head: &[u8], path: &Path) -> Kind {

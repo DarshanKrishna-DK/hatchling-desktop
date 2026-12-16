@@ -7,8 +7,8 @@
 //! palette for the whole clip, and only the dots that change are stored.
 
 use super::naming::{self, Pending, write_new};
-use super::{Ctx, Fail, Outcome, Report, Res, Row, check_size, fail, file_name, human_size, images};
-use image::{DynamicImage, RgbImage, RgbaImage};
+use super::{Ctx, Fail, Outcome, Res, fail};
+use image::RgbaImage;
 use std::path::Path;
 
 #[cfg(windows)]
@@ -477,96 +477,12 @@ pub fn to_gif(input: &Path, size: &str, ctx: &Ctx) -> Res<Outcome> {
 
 // ---------- A sheet of frames ----------
 
-/// Put frames side by side on one sheet, `columns` to a row, with a thin gap.
-pub fn sheet(frames: &[RgbaImage], columns: u32) -> Option<RgbImage> {
-    let first = frames.first()?;
-    let (w, h) = first.dimensions();
-    let gap = (w / 60).max(4);
-    let rows = (frames.len() as u32).div_ceil(columns);
-    let mut out = RgbImage::from_pixel(columns * w + (columns + 1) * gap, rows * h + (rows + 1) * gap, image::Rgb([17, 17, 16]));
-    for (i, frame) in frames.iter().enumerate() {
-        let (col, row) = (i as u32 % columns, i as u32 / columns);
-        let frame = if frame.dimensions() == (w, h) { DynamicImage::ImageRgba8(frame.clone()) } else { DynamicImage::ImageRgba8(image::imageops::resize(frame, w, h, image::imageops::FilterType::Triangle)) };
-        image::imageops::replace(&mut out, &frame.to_rgb8(), (gap + col * (w + gap)) as i64, (gap + row * (h + gap)) as i64);
-    }
-    Some(out)
-}
-
-/// Nine frames from across the video, on one picture.
-pub fn frame_sheet(input: &Path, ctx: &Ctx) -> Res<Outcome> {
-    const COUNT: usize = 9;
-    let info = stored(input)?;
-    video_of(&info)?;
-    let mut frames = Vec::new();
-    for k in 0..COUNT {
-        ctx.tick(0.05 + 0.8 * k as f32 / COUNT as f32, "Picking frames")?;
-        // The middle of each ninth, so the black first frame is not one of them.
-        let at = if info.duration > 0.0 { info.duration * (k as f64 + 0.5) / COUNT as f64 } else { k as f64 };
-        let mut got = None;
-        let read = os::frames(input, at, 640, &mut |_, frame| {
-            got = Some(frame);
-            Ok(false)
-        });
-        match (got, read) {
-            (Some(f), _) => frames.push(f),
-            (None, Err(e)) if frames.is_empty() => return Err(e),
-            // Past the last frame: that was all there is.
-            _ => break,
-        }
-    }
-    let sheet = sheet(&frames, 3).ok_or(Fail::Msg("I found no frames in this video.".into()))?;
-    ctx.tick(0.92, "Saving")?;
-    let bytes = images::encode_jpeg(&DynamicImage::ImageRgb8(sheet), 88)?;
-    let path = write_new(&ctx.dir_for(input), &format!("{}-frames", naming::stem(input)), "jpg", &bytes)?;
-    Ok(Outcome { outputs: vec![path], note: Some(format!("{} frames", frames.len())), ..Default::default() })
-}
-
 // ---------- Details ----------
-
-fn rate_words(bits: u32) -> String {
-    if bits >= 1_000_000 { format!("{:.1} Mbit a second", bits as f64 / 1e6) } else { format!("{} kbit a second", (bits as f64 / 1000.0).round()) }
-}
-
-pub fn info_card(input: &Path, ctx: &Ctx) -> Res<Outcome> {
-    let size = check_size(input).or_else(|_| std::fs::metadata(input).map(|m| m.len()))?;
-    let info = stored(input)?;
-    ctx.tick(0.6, "")?;
-    let row = |label: &str, detail: String| Row { copy: Some(detail.clone()), ..Row::new(label, detail) };
-    let mut rows = vec![row("Length", clock(info.duration)), row("Size", human_size(size))];
-    if let Some(v) = &info.video {
-        let (w, h) = if v.turn == 90 || v.turn == 270 { (v.height, v.width) } else { (v.width, v.height) };
-        rows.push(row("Picture", format!("{w} x {h}")));
-        let fps = v.fps.0 as f64 / v.fps.1.max(1) as f64;
-        rows.push(row("Frames a second", if (fps - fps.round()).abs() < 0.005 { format!("{fps:.0}") } else { format!("{fps:.2}") }));
-        rows.push(row("Video kind", v.codec.clone()));
-        if v.bitrate > 0 {
-            rows.push(row("Video rate", rate_words(v.bitrate)));
-        }
-    }
-    if let Some(a) = &info.audio {
-        rows.push(row("Sound kind", a.codec.clone()));
-        let channels = match a.channels {
-            1 => "mono".to_string(),
-            2 => "stereo".to_string(),
-            n => format!("{n} channels"),
-        };
-        rows.push(row("Sound", format!("{} Hz, {channels}", a.rate)));
-        if a.bitrate > 0 {
-            rows.push(row("Sound rate", rate_words(a.bitrate)));
-        }
-    } else if info.video.is_some() {
-        rows.push(row("Sound", "None".into()));
-    }
-    if info.duration > 0.0 {
-        rows.push(row("In all", rate_words((size as f64 * 8.0 / info.duration).min(u32::MAX as f64) as u32)));
-    }
-    let text = rows.iter().map(|r| format!("{}: {}", r.label, r.detail)).collect::<Vec<_>>().join("\n");
-    Ok(Outcome { report: Some(Report { title: file_name(input), rows, footer: "Click a line to copy it".into() }), text: Some(text), quiet: true, ..Default::default() })
-}
 
 #[cfg(test)]
 pub mod tests {
     use super::super::testing::*;
+    use image::{DynamicImage, RgbImage};
     use super::*;
     use serde_json::json;
 
@@ -794,46 +710,6 @@ pub mod tests {
         assert!(width < 320 || fps < 10.0);
     }
 
-    #[test]
-    fn frames_make_a_sheet() {
-        let frames: Vec<RgbaImage> = (0..5).map(|i| RgbaImage::from_pixel(120, 60, image::Rgba([i * 50, 0, 0, 255]))).collect();
-        let sheet = sheet(&frames, 3).unwrap();
-        assert_eq!(sheet.dimensions(), (3 * 120 + 4 * 4, 2 * 60 + 3 * 4));
-        assert_eq!(sheet.get_pixel(0, 0).0, [17, 17, 16]);
-        assert_eq!(sheet.get_pixel(10, 10).0, [0, 0, 0]);
-        assert_eq!(sheet.get_pixel(4 + 124 + 10, 4 + 64 + 10).0, [200, 0, 0]);
-        assert!(super::sheet(&[], 3).is_none());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn details_of_a_video_and_a_sound_are_read() {
-        let dir = TempDir::new("media-info");
-        let avi = dir.path("clip.avi");
-        write_avi(&avi, 160, 120, 10, 30, true);
-        let info = os::probe(&avi).unwrap();
-        let v = info.video.clone().unwrap();
-        assert_eq!((v.width, v.height, v.fps.0 / v.fps.1), (160, 120, 10));
-        assert!((info.duration - 3.0).abs() < 0.2, "{}", info.duration);
-        let a = info.audio.clone().unwrap();
-        assert_eq!((a.rate, a.channels, a.codec.as_str()), (44_100, 1, "PCM"));
-        let report = run_now("vid.info", &[avi], json!({})).unwrap().report.unwrap();
-        let detail = |label: &str| report.rows.iter().find(|r| r.label == label).map(|r| r.detail.clone()).unwrap();
-        assert_eq!(detail("Length"), "0:03");
-        assert_eq!(detail("Picture"), "160 x 120");
-        assert_eq!(detail("Frames a second"), "10");
-        assert_eq!(detail("Sound"), "44100 Hz, mono");
-
-        let wav = dir.path("tone.wav");
-        write_wav(&wav, 2.0, 440.0);
-        let info = os::probe(&wav).unwrap();
-        assert!(info.video.is_none());
-        assert!((info.duration - 2.0).abs() < 0.1);
-        let text = dir.path("not.mp4");
-        std::fs::write(&text, "this is not a video").unwrap();
-        assert!(os::probe(&text).is_err());
-    }
-
     #[cfg(windows)]
     #[test]
     fn frames_come_out_the_right_way_up_and_in_colour() {
@@ -916,11 +792,6 @@ pub mod tests {
         assert_eq!(out.outputs[0].file_name().unwrap(), "clip.m4a");
         let sound = os::probe(&out.outputs[0]).unwrap();
         assert!(sound.video.is_none() && sound.audio.unwrap().codec == "AAC");
-
-        let out = run_now("vid.grid", &[avi.clone()], json!({})).unwrap();
-        assert_eq!(out.outputs[0].file_name().unwrap(), "clip-frames.jpg");
-        assert_eq!(out.note.as_deref(), Some("9 frames"));
-        assert_eq!(images::dimensions(&out.outputs[0]).unwrap(), (3 * 320 + 4 * 5, 3 * 240 + 4 * 5));
 
         // The video that was fed is still there, untouched.
         assert_eq!(std::fs::metadata(&avi).unwrap().len(), before);

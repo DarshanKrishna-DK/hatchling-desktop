@@ -2,7 +2,7 @@
 //! gradient, and the colour under the cursor. Nothing here uses the network.
 
 use super::naming::write_new;
-use super::{Ctx, Fail, Outcome, Report, Res, Row, fail, images, native, paper};
+use super::{Ctx, Fail, Outcome, Report, Res, Row, fail, images, native};
 use image::{DynamicImage, Rgb, RgbImage};
 use std::path::Path;
 
@@ -137,61 +137,6 @@ pub fn password(length: &str, kind: &str, _ctx: &Ctx) -> Res<Outcome> {
     Ok(Outcome { report: Some(Report { title: "A new password".into(), rows, footer: "It is on the clipboard now".into() }), quiet: true, ..Default::default() })
 }
 
-// ---------- Gradient ----------
-
-fn hex_of(text: &str) -> Option<[f32; 3]> {
-    let t = text.trim();
-    paper::hex_rgb(if t.starts_with('#') { t.to_string() } else { format!("#{t}") }.as_str())
-}
-
-fn hex(c: [f32; 3]) -> String {
-    format!("#{:02x}{:02x}{:02x}", (c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8)
-}
-
-/// A picture that runs from one colour to another at an angle, the way CSS draws it
-/// (0 is upwards, 90 is to the right).
-pub fn gradient_png(a: [f32; 3], b: [f32; 3], angle: f32, w: u32, h: u32) -> RgbImage {
-    let (sin, cos) = angle.to_radians().sin_cos();
-    let reach = ((w as f32 * sin).abs() + (h as f32 * cos).abs()).max(1.0);
-    RgbImage::from_fn(w, h, |x, y| {
-        let (dx, dy) = (x as f32 + 0.5 - w as f32 / 2.0, y as f32 + 0.5 - h as f32 / 2.0);
-        let t = ((dx * sin - dy * cos) / reach + 0.5).clamp(0.0, 1.0);
-        // A hair of noise would hide banding, but an exact picture is easier to trust.
-        Rgb([0, 1, 2].map(|k| ((a[k] + (b[k] - a[k]) * t) * 255.0).round() as u8))
-    })
-}
-
-/// Pairs that look good together, for when no colours are given.
-const PAIRS: [(&str, &str); 8] =
-    [("#ff7a59", "#ffd0a8"), ("#7b5cff", "#ff8ad1"), ("#2f6bff", "#7fe3ff"), ("#16a37b", "#c9f27a"), ("#111110", "#4a4741"), ("#ff5a3c", "#ffcc4d"), ("#f0eeea", "#d9d4ca"), ("#ff9ecb", "#ffe7a8")];
-
-/// A gradient as a PNG, with the CSS for it on the clipboard. `colours` is two hex codes
-/// (with spaces or commas between), or empty for a pair picked by chance.
-pub fn gradient(colours: &str, angle: &str, size: &str, ctx: &Ctx) -> Res<Outcome> {
-    let dir = out_dir(ctx)?;
-    let bad = || Fail::Msg("Write two colours as hex codes, such as #ff5a3c #ffcc4d.".into());
-    let words: Vec<&str> = colours.split(|c: char| c.is_whitespace() || c == ',' || c == ';').filter(|w| !w.is_empty()).collect();
-    let (from, to) = match words[..] {
-        [] => PAIRS[below(PAIRS.len() as u32)? as usize],
-        [a, b] => (a, b),
-        _ => return Err(bad()),
-    };
-    let (a, b) = (hex_of(from).ok_or_else(bad)?, hex_of(to).ok_or_else(bad)?);
-    let angle: f32 = angle.parse().unwrap_or(135.0);
-    let (w, h) = match size {
-        "square" => (1600, 1600),
-        "tall" => (1080, 1920),
-        _ => (1920, 1080),
-    };
-    ctx.tick(0.3, "Drawing")?;
-    let img = gradient_png(a, b, angle, w, h);
-    let bytes = images::encode_png(&DynamicImage::ImageRgb8(img), None)?;
-    std::fs::create_dir_all(dir)?;
-    let path = write_new(dir, "gradient", "png", &bytes)?;
-    let css = format!("background: linear-gradient({}deg, {}, {});", angle.round() as i32, hex(a), hex(b));
-    Ok(Outcome { outputs: vec![path], text: Some(css.clone()), note: Some(format!("{w} x {h}. CSS copied")), ..Default::default() })
-}
-
 // ---------- The colour under the cursor ----------
 
 /// Hue (degrees), saturation and lightness (parts in a hundred) of a colour.
@@ -315,35 +260,6 @@ mod tests {
     }
 
     #[test]
-    fn a_gradient_runs_the_way_css_does() {
-        let (red, blue) = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
-        // 90 degrees: left to right.
-        let g = gradient_png(red, blue, 90.0, 200, 100);
-        assert!(g.get_pixel(0, 50).0[0] > 250 && g.get_pixel(199, 50).0[2] > 250);
-        assert_eq!(g.get_pixel(100, 10).0, g.get_pixel(100, 90).0);
-        // 0 degrees: bottom to top. 180: top to bottom.
-        assert!(gradient_png(red, blue, 0.0, 100, 200).get_pixel(50, 199).0[0] > 250);
-        assert!(gradient_png(red, blue, 180.0, 100, 200).get_pixel(50, 0).0[0] > 250);
-        // 135 degrees: from the top left corner to the bottom right one.
-        let d = gradient_png(red, blue, 135.0, 200, 200);
-        assert!(d.get_pixel(0, 0).0[0] > 250 && d.get_pixel(199, 199).0[2] > 250);
-
-        let dir = TempDir::new("make-gradient");
-        let (cancel, progress) = (std::sync::atomic::AtomicBool::new(false), |_: f32, _: &str| {});
-        let ctx = ctx_in(&dir.0, &cancel, &progress);
-        let out = gradient("#ff5a3c, ffcc4d", "135", "wide", &ctx).unwrap();
-        assert_eq!(out.outputs[0].file_name().unwrap(), "gradient.png");
-        assert_eq!(images::dimensions(&out.outputs[0]).unwrap(), (1920, 1080));
-        assert_eq!(out.text.as_deref(), Some("background: linear-gradient(135deg, #ff5a3c, #ffcc4d);"));
-        assert!(gradient("red #fff", "0", "wide", &ctx).is_err());
-        assert!(gradient("#fff", "0", "wide", &ctx).is_err());
-        // No colours given: a pair is picked, and the CSS says which.
-        let any = gradient("", "90", "tall", &ctx).unwrap();
-        assert_eq!(images::dimensions(&any.outputs[0]).unwrap(), (1080, 1920));
-        assert!(any.text.unwrap().starts_with("background: linear-gradient(90deg, #"));
-    }
-
-    #[test]
     fn a_colour_is_told_three_ways() {
         assert_eq!(hsl(255, 0, 0), (0, 100, 50));
         assert_eq!(hsl(0, 128, 0), (120, 100, 25));
@@ -363,10 +279,9 @@ mod tests {
         let dir = TempDir::new("make-run");
         let (cancel, progress) = (std::sync::atomic::AtomicBool::new(false), |_: f32, _: &str| {});
         let ctx = ctx_in(&dir.0, &cancel, &progress);
-        let out = crate::feed::run("make.gradient", &[], &json!({ "colours": "#111110 #f0eeea", "angle": "90", "size": "square" }), &ctx).unwrap();
-        assert_eq!(images::dimensions(&out.outputs[0]).unwrap(), (1600, 1600));
+        let out = crate::feed::run("make.qr", &[], &json!({ "text": "https://get-hatchling.com" }), &ctx).unwrap();
+        assert!(out.outputs[0].exists());
         // Anything else still needs a file, and so does Make without a folder to save in.
         assert!(run_now("img.convert", &[], json!({})).is_err());
-        assert!(run_now("make.gradient", &[], json!({})).is_err());
     }
 }

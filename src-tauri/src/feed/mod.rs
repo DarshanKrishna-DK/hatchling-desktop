@@ -59,6 +59,12 @@ pub enum Kind {
     Json,
     Markdown,
     Text,
+    /// A Word, OpenDocument text or RTF file.
+    Word,
+    /// A PowerPoint or OpenDocument presentation.
+    Slides,
+    /// An Excel or OpenDocument spreadsheet.
+    Sheet,
     Other,
 }
 
@@ -79,6 +85,9 @@ pub struct Item {
     /// A PDF that needs a password before anything can be done with it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
+    /// What office file it is, for Word, slides and spreadsheets.
+    #[serde(skip)]
+    pub office: Option<office::OfficeKind>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -95,8 +104,6 @@ pub enum OptSpec {
     Choice { id: &'static str, label: &'static str, choices: Vec<Choice>, default: &'static str, list: bool },
     /// Type a short answer. `secret` hides what is typed (passwords); `optional` allows an empty answer.
     Text { id: &'static str, label: &'static str, placeholder: &'static str, hint: &'static str, secret: bool, optional: bool },
-    /// Put the pages of a PDF in a new order, in a small strip. The answer is a list such as "3,1,2".
-    Order { id: &'static str, label: &'static str, hint: &'static str },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -258,7 +265,7 @@ pub fn inspect(paths: &[PathBuf]) -> Inspection {
     let mut items = Vec::with_capacity(paths.len());
     for (i, path) in paths.iter().enumerate() {
         let Ok(md) = std::fs::metadata(path) else { continue };
-        let kind = if md.is_dir() { Kind::Folder } else { sniff::kind_of(path) };
+        let (kind, office) = if md.is_dir() { (Kind::Folder, None) } else { sniff::kind_and_office(path) };
         let mut item = Item {
             path: path.display().to_string(),
             name: file_name(path),
@@ -268,6 +275,7 @@ pub fn inspect(paths: &[PathBuf]) -> Inspection {
             width: None,
             height: None,
             locked: false,
+            office,
         };
         if i < DETAIL_LIMIT {
             match kind {
@@ -312,11 +320,6 @@ fn summary_of(items: &[Item]) -> String {
 
 fn choice(id: &'static str, label: &'static str, default: &'static str, choices: &[(&'static str, &'static str)]) -> OptSpec {
     OptSpec::Choice { id, label, default, choices: choices.iter().map(|(value, label)| Choice { value, label }).collect(), list: false }
-}
-
-/// A choice with long names, shown as a list.
-fn list(id: &'static str, label: &'static str, default: &'static str, choices: &[(&'static str, &'static str)]) -> OptSpec {
-    OptSpec::Choice { id, label, default, choices: choices.iter().map(|(value, label)| Choice { value, label }).collect(), list: true }
 }
 
 fn text(id: &'static str, label: &'static str, placeholder: &'static str, hint: &'static str) -> OptSpec {
@@ -396,16 +399,7 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
         ));
         if many_pages {
             out.push(action("pdf.delete", "Delete pages", "Take out the pages you name", "delete", vec![text("pages", "Pages to delete", "2, 5-6", "Such as 2, 5-6")]));
-            out.push(action(
-                "pdf.order",
-                "Reorder",
-                "Put the pages in a new order",
-                "order",
-                vec![OptSpec::Order { id: "order", label: "New order", hint: "Drag a page, or use the arrow keys" }],
-            ));
         }
-        out.push(action("pdf.pictures", "Get pictures", "Save the pictures inside the PDF", "extract", vec![]));
-        out.push(action("pdf.txt", "To text file", "Save the words as a text file", "textfile", vec![]));
     } else if all(Kind::Image) {
         out.push(action("img.shrink", "Shrink", "Make the file smaller", "shrink", vec![level()]));
         let mut formats = vec![("png", "PNG"), ("jpg", "JPG"), ("webp", "WebP")];
@@ -427,38 +421,10 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
             "crop",
             vec![choice("shape", "Shape", "1:1", &[("1:1", "1:1"), ("4:5", "4:5"), ("16:9", "16:9"), ("9:16", "9:16")])],
         ));
-        out.push(action(
-            "img.cutout",
-            "Cut out",
-            "Remove a plain background",
-            "cutout",
-            vec![choice("edge", "How much", "normal", &[("tight", "A little"), ("normal", "Normal"), ("loose", "A lot")])],
-        ));
         if one {
             out.push(action("wb.photo", "Edit", "Crop, turn and change the light and colour", "edit", vec![]));
             out.push(action("wb.frame", "Frame", "Put it on a nice background", "frame", vec![]));
         }
-        out.push(action(
-            "img.social",
-            "Social size",
-            "Fit a post, story, banner or profile picture",
-            "social",
-            vec![list(
-                "fit",
-                "For",
-                "instagram-post",
-                &[
-                    ("instagram-post", "Instagram post"),
-                    ("instagram-story", "Instagram story"),
-                    ("x-post", "X post"),
-                    ("x-header", "X header"),
-                    ("linkedin-post", "LinkedIn post"),
-                    ("linkedin-banner", "LinkedIn banner"),
-                    ("youtube-thumbnail", "YouTube thumbnail"),
-                    ("profile", "Profile picture, round"),
-                ],
-            )],
-        ));
         out.push(action("img.pdf", "Make PDF", if n > 1 { "Put them in one PDF" } else { "Put it in a PDF" }, "pdf", vec![]));
         out.push(action(
             "img.turn",
@@ -471,9 +437,6 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
         if native::can_ocr() {
             out.push(action("img.text", "Copy text", "Read the words in the picture", "text", vec![]));
         }
-        if one {
-            out.push(action("img.palette", "Colours", "Find the main colours and copy their codes", "palette", vec![]));
-        }
     } else if all(Kind::Svg) {
         out.push(action(
             "svg.png",
@@ -485,11 +448,8 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
     } else if all(Kind::Csv) && one {
         out.push(action("csv.xlsx", "To Excel", "Save as a spreadsheet", "sheet", vec![]));
         out.push(action("csv.json", "To JSON", "Save the rows as JSON", "braces", vec![]));
-        out.push(action("csv.clean", "Clean", "Trim spaces, drop empty and repeated rows", "clean", vec![]));
-        out.push(action("csv.stats", "Stats", "A quick look at every column", "stats", vec![]));
     } else if all(Kind::Json) && one {
         out.push(action("json.format", "Format", "Lay it out so it is easy to read", "braces", vec![]));
-        out.push(action("json.check", "Check", "See if it is valid JSON", "check", vec![]));
         out.push(action("json.csv", "To CSV", "Turn a list of things into a table", "sheet", vec![]));
     } else if all(Kind::Markdown) && one {
         out.push(action("md.pdf", "To PDF", "Lay it out as a PDF", "pdf", vec![]));
@@ -506,8 +466,6 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
         out.push(action("vid.trim", "Trim", "Keep one part of it", "trim", trim()));
         out.push(action("vid.gif", "To GIF", "Make a GIF of the first seconds", "gif", vec![choice("size", "No bigger than", "10", &[("5", "5 MB"), ("10", "10 MB"), ("25", "25 MB")])]));
         out.push(action("vid.audio", "Get sound", "Save the sound on its own", "audio", vec![choice("format", "Save as", "m4a", &[("mp3", "MP3"), ("m4a", "M4A"), ("wav", "WAV")])]));
-        out.push(action("vid.grid", "Frames", "Nine frames on one picture", "grid", vec![]));
-        out.push(action("vid.info", "Details", "Length, size, picture and sound", "stats", vec![]));
     } else if all(Kind::Audio) && one && media::available() {
         out.push(action("aud.convert", "Convert", "Save as another kind of sound file", "convert", vec![choice("format", "Save as", "mp3", &[("mp3", "MP3"), ("m4a", "M4A"), ("wav", "WAV"), ("flac", "FLAC")])]));
         out.push(action(
@@ -520,11 +478,23 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
                 OptSpec::Text { id: "end", label: "End", placeholder: "0:30", hint: "Where to stop, such as 1:30. Empty for the end", secret: false, optional: true },
             ],
         ));
-        out.push(action("aud.info", "Details", "Length, size and kind of sound", "stats", vec![]));
     } else if all(Kind::Folder) && one {
         out.push(action("folder.zip", "Zip it", "Pack the folder into one zip file", "zip", vec![]));
         out.push(action("folder.space", "Space used", "See the biggest things inside", "space", vec![]));
         out.push(action("folder.dupes", "Duplicates", "Find files that are exact copies", "dupes", vec![]));
+    } else if (all(Kind::Word) || all(Kind::Slides) || all(Kind::Sheet)) && one {
+        let kind = items[0].office;
+        out.push(action("doc.pdf", "To PDF", "Make a PDF of it, here on this computer", "pdf", vec![]));
+        if let Some(k) = kind.filter(|k| k.built_in()) {
+            if let Some(app) = office_exact::exact_available_for(k) {
+                out.push(action("doc.exact", "Exact PDF", if app == "LibreOffice" { "A PDF that looks just like it, made with LibreOffice" } else { "A PDF that looks just like it, made with Microsoft Office" }, "pdf", vec![]));
+            }
+        }
+        if kind == Some(office::OfficeKind::Docx) {
+            out.push(action("doc.txt", "To text", "Save the words as a text file", "textfile", vec![]));
+            out.push(action("doc.md", "To Markdown", "Save it as Markdown, pictures in a folder", "code", vec![]));
+            out.push(action("doc.html", "To web page", "Save it as one web page", "code", vec![]));
+        }
     } else if all(Kind::Zip) && one {
         out.push(action("zip.unzip", "Unzip here", "Unpack into a new folder", "unzip", vec![]));
     }
@@ -570,17 +540,6 @@ pub fn make_actions() -> Vec<Action> {
             vec![choice("length", "How long", "20", &[("12", "12"), ("16", "16"), ("20", "20"), ("32", "32")]), choice("kind", "Made of", "all", &[("all", "All signs"), ("plain", "No signs"), ("pin", "Numbers")])],
         ),
         action("make.colour", "Colour pick", "Point at a colour on the screen and hold still", "pipette", vec![]),
-        action(
-            "make.gradient",
-            "Gradient",
-            "A gradient picture, and the CSS for it",
-            "gradient",
-            vec![
-                OptSpec::Text { id: "colours", label: "Two colours", placeholder: "#ff5a3c #ffcc4d", hint: "Two hex codes, or leave it empty and I pick", secret: false, optional: true },
-                choice("size", "Shape", "wide", &[("wide", "Wide"), ("square", "Square"), ("tall", "Tall")]),
-                choice("angle", "Runs", "135", &[("135", "Slanted"), ("90", "Across"), ("180", "Down")]),
-            ],
-        ),
     ]
 }
 
@@ -589,7 +548,6 @@ pub fn run(action: &str, inputs: &[PathBuf], options: &Value, ctx: &Ctx) -> Res<
         "make.qr" => return make::qr(opt(options, "text", ""), ctx),
         "make.password" => return make::password(opt(options, "length", "20"), opt(options, "kind", "all"), ctx),
         "make.colour" => return make::pick_colour(ctx),
-        "make.gradient" => return make::gradient(opt(options, "colours", ""), opt(options, "angle", "135"), opt(options, "size", "wide"), ctx),
         _ => {}
     }
     if inputs.is_empty() {
@@ -610,14 +568,11 @@ pub fn run(action: &str, inputs: &[PathBuf], options: &Value, ctx: &Ctx) -> Res<
         "pdf.rotate" => pdf::rotate(&inputs[0], opt(options, "turn", "90"), ctx),
         "pdf.images" => native::pdf_to_images(&inputs[0], opt(options, "format", "png"), ctx),
         "pdf.text" => pdf::copy_text(&inputs[0], ctx),
-        "pdf.txt" => pdf_more::to_text_file(&inputs[0], ctx),
         "pdf.protect" => pdf_more::protect(&inputs[0], opt(options, "password", ""), ctx),
         "pdf.unlock" => pdf_more::unlock(&inputs[0], opt(options, "password", ""), ctx),
         "pdf.watermark" => pdf_more::watermark(&inputs[0], opt(options, "text", ""), ctx),
         "pdf.numbers" => pdf_more::page_numbers(&inputs[0], opt(options, "where", "bottom"), ctx),
         "pdf.delete" => pdf_more::delete_pages(&inputs[0], opt(options, "pages", ""), ctx),
-        "pdf.order" => pdf_more::reorder(&inputs[0], opt(options, "order", ""), ctx),
-        "pdf.pictures" => pdf_more::extract_images(&inputs[0], ctx),
         "img.shrink" => images::shrink(inputs, opt(options, "level", "balanced"), ctx),
         "img.convert" => images::convert(inputs, opt(options, "format", "jpg"), ctx),
         "img.resize" => images::resize(inputs, opt(options, "size", "1080"), ctx),
@@ -626,26 +581,23 @@ pub fn run(action: &str, inputs: &[PathBuf], options: &Value, ctx: &Ctx) -> Res<
         "img.text" => native::images_to_text(inputs, ctx),
         "img.crop" => pictures::crop(inputs, opt(options, "shape", "1:1"), ctx),
         "img.turn" => pictures::turn(inputs, opt(options, "turn", "90"), ctx),
-        "img.cutout" => pictures::cutout(inputs, opt(options, "edge", "normal"), ctx),
-        "img.social" => pictures::social(inputs, opt(options, "fit", "instagram-post"), ctx),
-        "img.palette" => pictures::palette(&inputs[0], ctx),
         "svg.png" => pictures::svg_to_png(inputs, opt(options, "size", "1024"), ctx),
         "csv.xlsx" => tables::csv_to_xlsx(&inputs[0], ctx),
         "csv.json" => tables::csv_to_json(&inputs[0], ctx),
-        "csv.clean" => tables::csv_clean(&inputs[0], ctx),
-        "csv.stats" => tables::csv_stats(&inputs[0], ctx),
         "json.format" => tables::json_format(&inputs[0], ctx),
-        "json.check" => tables::json_check(&inputs[0], ctx),
         "json.csv" => tables::json_to_csv(&inputs[0], ctx),
         "vid.shrink" => media::shrink_video(&inputs[0], opt(options, "level", "small"), ctx),
         "vid.mp4" => media::to_mp4(&inputs[0], ctx),
         "vid.trim" => media::trim_video(&inputs[0], opt(options, "start", ""), opt(options, "end", ""), ctx),
         "vid.gif" => media::to_gif(&inputs[0], opt(options, "size", "10"), ctx),
         "vid.audio" => media::to_audio(&inputs[0], opt(options, "format", "m4a"), ctx),
-        "vid.grid" => media::frame_sheet(&inputs[0], ctx),
-        "vid.info" | "aud.info" => media::info_card(&inputs[0], ctx),
         "aud.convert" => media::to_audio(&inputs[0], opt(options, "format", "mp3"), ctx),
         "aud.trim" => media::trim_audio(&inputs[0], opt(options, "start", ""), opt(options, "end", ""), ctx),
+        "doc.pdf" => office::to_pdf(&inputs[0], ctx),
+        "doc.exact" => office_exact::exact_pdf(&inputs[0], ctx),
+        "doc.txt" => office_docx::docx_to_text(&inputs[0], ctx),
+        "doc.md" => office_docx::docx_to_markdown(&inputs[0], ctx),
+        "doc.html" => office_docx::docx_to_html(&inputs[0], ctx),
         "md.pdf" => markdown::to_pdf(&inputs[0], ctx),
         "md.html" => markdown::to_html(&inputs[0], ctx),
         "any.info" => info::card(&inputs[0], ctx),
@@ -726,7 +678,7 @@ mod tests {
 
     #[test]
     fn actions_follow_what_was_fed() {
-        let item = |kind, pages| Item { path: "x".into(), name: "x".into(), kind, size: 1, pages, width: None, height: None, locked: false };
+        let item = |kind, pages| Item { path: "x".into(), name: "x".into(), kind, size: 1, pages, width: None, height: None, locked: false, office: None };
         let ids = |items: &[Item]| actions_for(items).iter().map(|a| a.id).collect::<Vec<_>>();
 
         let one_pdf = ids(&[item(Kind::Pdf, Some(4))]);
@@ -754,21 +706,21 @@ mod tests {
         assert_eq!(mixed, vec!["any.zip", "any.checksum", "any.copy_path"]);
 
         // The second helping.
-        for id in ["pdf.protect", "pdf.watermark", "pdf.numbers", "pdf.delete", "pdf.order", "pdf.pictures", "pdf.txt", "any.info"] {
+        for id in ["pdf.protect", "pdf.watermark", "pdf.numbers", "pdf.delete", "any.info"] {
             assert!(one_pdf.contains(&id), "{id}");
         }
-        assert!(!single_page.contains(&"pdf.order") && !single_page.contains(&"pdf.delete"));
+        assert!(!single_page.contains(&"pdf.delete"));
         let locked = ids(&[Item { locked: true, ..item(Kind::Pdf, None) }]);
         assert_eq!(locked[0], "pdf.unlock");
         assert!(!locked.contains(&"pdf.shrink"));
         let picture = ids(&[item(Kind::Image, None)]);
-        for id in ["img.crop", "img.turn", "img.cutout", "img.social", "img.palette"] {
+        for id in ["img.crop", "img.turn", "img.pdf"] {
             assert!(picture.contains(&id), "{id}");
         }
-        assert!(!pictures.contains(&"img.palette"), "one picture at a time");
+        assert!(!pictures.contains(&"wb.photo"), "one picture at a time");
         assert_eq!(ids(&[item(Kind::Svg, None)])[0], "svg.png");
-        assert_eq!(ids(&[item(Kind::Csv, None)])[..4], ["csv.xlsx", "csv.json", "csv.clean", "csv.stats"]);
-        assert_eq!(ids(&[item(Kind::Json, None)])[..3], ["json.format", "json.check", "json.csv"]);
+        assert_eq!(ids(&[item(Kind::Csv, None)])[..2], ["csv.xlsx", "csv.json"]);
+        assert_eq!(ids(&[item(Kind::Json, None)])[..2], ["json.format", "json.csv"]);
         assert_eq!(ids(&[item(Kind::Markdown, None)])[..2], ["md.pdf", "md.html"]);
         // Labels stay short enough for a round button.
         for kind in [Kind::Pdf, Kind::Image, Kind::Svg, Kind::Csv, Kind::Json, Kind::Markdown, Kind::Folder, Kind::Zip, Kind::Video, Kind::Audio, Kind::Text, Kind::Other] {
