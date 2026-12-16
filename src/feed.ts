@@ -741,7 +741,10 @@ export function initFeed(host: FeedHost) {
       files: { label: "Pick files", hint: "Pick files to feed me", icon: "file", run: ask("files") },
       folder: { label: "Pick folder", hint: "Pick a folder to feed me", icon: "folder", run: ask("folder") },
       paste: { label: "Paste", hint: copied === 0 ? "Copy a file first, then I can eat it" : copied === 1 ? "Feed me the file you copied" : `Feed me the ${copied} files you copied`, icon: "copy", run: copied > 0 ? ask("clipboard", true) : nothingCopied },
-      lofi: c.music ? { label: "Pause", hint: "Pause the music", icon: "pause", on: true, run: act("lofi") } : { label: "Play lofi", hint: "Soft music while you work", icon: "music", run: act("lofi") },
+      // Both open the player, where the moods, the next track, the volume and Sing along are.
+      lofi: c.music
+        ? { label: "Lofi player", hint: "Playing. Moods, next track and volume", icon: "music", run: act("lofi") }
+        : { label: "Play lofi", hint: "Soft music, with moods to pick from", icon: "music", run: act("lofi") },
       make: { label: "Make", hint: "A QR code, a password or a colour", icon: "make", run: () => void openMake(reopen) },
       workbench: { label: "Workbench", hint: "Sign a PDF, frame a screenshot, edit a photo", icon: "bench", run: () => void openBench("frame") },
       wave: { label: "Wave", hint: "Say hello", icon: "wave", run: act("wave") },

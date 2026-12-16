@@ -74,7 +74,7 @@ pub fn tray_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
             &item("lofi:next".into(), "Next track")?,
             &mood,
             &PredefinedMenuItem::separator(app)?,
-            &item("lofi:player".into(), "Show the player")?,
+            &item("lofi:player".into(), "Open the player")?,
         ],
     )
 }
@@ -87,7 +87,7 @@ pub fn on_menu(app: &AppHandle, id: &str) -> bool {
     };
     match rest {
         "play" | "pause" | "next" => send(json!({ "type": rest })),
-        "player" => open_player(app, Some(true)),
+        "player" | "open" => open_player(app, Some(true)),
         other => {
             if let Some(mood) = other.strip_prefix("mood:") {
                 // Picking a mood from the tray means "play me some of that".
