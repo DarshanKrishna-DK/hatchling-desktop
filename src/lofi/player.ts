@@ -437,6 +437,7 @@ function place(side: string) {
 
 function open() {
   openedAt = performance.now();
+  refocused = false;
   requestAnimationFrame(() => {
     void win
       .show()
@@ -496,12 +497,23 @@ window.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // Click away and it tucks itself back in, unless it is in the middle of saving a file.
 let blurTimer = 0;
+// Opened from the actions circle, the circle closing (or a busy machine finishing the mascot's
+// click) can take the focus back from the player a moment after it shows. That is not the user
+// clicking away, so in the first moments the player takes the focus back once instead of closing.
+const SETTLE_MS = 1500;
+let refocused = false;
 function onFocus(focused: boolean) {
   window.clearTimeout(blurTimer);
   if (focused) return;
   blurTimer = window.setTimeout(() => {
     if (state && state.saving !== null) return;
-    if (performance.now() - openedAt < 700) return;
+    if (performance.now() - openedAt < SETTLE_MS) {
+      if (!refocused) {
+        refocused = true;
+        void win.setFocus().catch(() => {});
+      }
+      return;
+    }
     close();
   }, 260);
 }
