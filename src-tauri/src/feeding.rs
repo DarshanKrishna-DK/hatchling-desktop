@@ -218,11 +218,31 @@ pub fn feed_inspect(paths: Vec<String>) -> feed::Inspection {
     feed::inspect(&paths)
 }
 
+/// Where results are saved, as chosen in Settings: "beside", "downloads" or "folder".
+pub fn save_choice(cfg: &crate::config::Config) -> &'static str {
+    match cfg.feed_save.as_str() {
+        "downloads" => "downloads",
+        "folder" if cfg.feed_out_dir.is_some() => "folder",
+        "" if cfg.feed_out_dir.is_some() => "folder",
+        _ => "beside",
+    }
+}
+
+/// The folder results go to, or `None` for next to the file they came from.
+pub fn results_dir(app: &AppHandle) -> Option<PathBuf> {
+    let cfg = state(app).cfg.lock().ok()?.clone();
+    match save_choice(&cfg) {
+        "downloads" => app.path().download_dir().ok().filter(|d| d.is_dir()),
+        "folder" => cfg.feed_out_dir.map(PathBuf::from).filter(|d| d.is_dir()),
+        _ => None,
+    }
+}
+
 /// Start an action. Progress and the result arrive as `feed://progress`, `feed://done` and
 /// `feed://failed`.
 #[tauri::command]
 pub fn feed_run(app: AppHandle, action_id: String, paths: Vec<String>, options: Option<Value>) -> Result<u64, String> {
-    let mut out_dir = state(&app).cfg.lock().unwrap().feed_out_dir.clone().map(PathBuf::from).filter(|d| d.is_dir());
+    let mut out_dir = results_dir(&app);
     if out_dir.is_none() && action_id.starts_with("make.") {
         // Made from nothing, so there is no file to save it next to: Documents, Hatchling.
         out_dir = app.path().document_dir().ok().map(|d| d.join("Hatchling"));
@@ -348,6 +368,8 @@ pub struct FeedPatch {
     shortcut: Option<String>,
     launch_key: Option<bool>,
     send_to: Option<bool>,
+    /// "beside" or "downloads". "folder" is chosen by picking a folder.
+    save: Option<String>,
 }
 
 fn some<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(d: D) -> Result<Option<T>, D::Error> {
@@ -365,6 +387,13 @@ pub fn set_feed(app: AppHandle, patch: FeedPatch) -> Result<(), String> {
             }
         }
         st.cfg.lock().unwrap().feed_out_dir = dir;
+    }
+    if let Some(save) = patch.save.filter(|s| s == "beside" || s == "downloads" || s == "folder") {
+        let mut cfg = st.cfg.lock().unwrap();
+        if save == "folder" && cfg.feed_out_dir.is_none() {
+            return Err("Pick a folder first.".into());
+        }
+        cfg.feed_save = save;
     }
     if patch.shortcut_on.is_some() || patch.shortcut.is_some() || patch.launch_key.is_some() {
         let before = {
@@ -413,8 +442,13 @@ pub fn feed_pick_folder(app: AppHandle) -> bool {
         dialog = dialog.set_parent(&w);
     }
     let Some(dir) = dialog.blocking_pick_folder().and_then(|f| f.into_path().ok()) else { return false };
-    state(&app).cfg.lock().unwrap().feed_out_dir = Some(dir.display().to_string());
-    state(&app).save();
+    let st = state(&app);
+    {
+        let mut cfg = st.cfg.lock().unwrap();
+        cfg.feed_out_dir = Some(dir.display().to_string());
+        cfg.feed_save = "folder".into();
+    }
+    st.save();
     crate::broadcast_settings(&app);
     true
 }
@@ -425,6 +459,10 @@ pub fn feed_pick_folder(app: AppHandle) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct FeedSettings {
     out_dir: Option<String>,
+    /// "beside", "downloads" or "folder".
+    save: &'static str,
+    /// The Downloads folder, to show in Settings.
+    downloads: Option<String>,
     shortcut_on: bool,
     shortcut: String,
     /// Set when the shortcut is on but could not be registered.
@@ -440,7 +478,9 @@ pub struct FeedSettings {
 pub fn settings_of(app: &AppHandle) -> FeedSettings {
     let cfg = state(app).cfg.lock().map(|c| c.clone()).unwrap_or_default();
     FeedSettings {
-        out_dir: cfg.feed_out_dir.filter(|d| Path::new(d).is_dir()),
+        save: save_choice(&cfg),
+        downloads: app.path().download_dir().ok().map(|d| d.display().to_string()),
+        out_dir: cfg.feed_out_dir.clone().filter(|d| Path::new(d).is_dir()),
         shortcut_on: cfg.feed_shortcut_on,
         shortcut: cfg.feed_shortcut,
         shortcut_error: app.try_state::<FeedState>().and_then(|s| s.shortcut_error.lock().ok().and_then(|e| e.clone())),

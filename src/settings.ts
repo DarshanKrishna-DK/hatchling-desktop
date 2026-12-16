@@ -223,6 +223,7 @@ $("open-privacy").addEventListener("click", () => void invoke("open_privacy_sett
 
 const feedBeside = $<HTMLButtonElement>("feed-out-beside");
 const feedFolder = $<HTMLButtonElement>("feed-out-folder");
+const feedDownloads = $<HTMLButtonElement>("feed-out-downloads");
 const feedKeysToggle = $<HTMLButtonElement>("feed-keys-toggle");
 const feedKeysChange = $<HTMLButtonElement>("feed-keys-change");
 const feedSendTo = $<HTMLButtonElement>("feed-sendto-toggle");
@@ -248,12 +249,14 @@ function keyNames(shortcut: string): string[] {
 
 function renderFeed() {
   const f = settings.feed;
-  const inFolder = f.outDir !== null;
-  feedBeside.setAttribute("aria-checked", String(!inFolder));
-  feedFolder.setAttribute("aria-checked", String(inFolder));
-  $("feed-folder-row").hidden = !inFolder;
-  $("feed-folder").textContent = f.outDir ?? "";
-  $("feed-folder").title = f.outDir ?? "";
+  feedBeside.setAttribute("aria-checked", String(f.save === "beside"));
+  feedDownloads.setAttribute("aria-checked", String(f.save === "downloads"));
+  feedFolder.setAttribute("aria-checked", String(f.save === "folder"));
+  const shown = f.save === "folder" ? f.outDir : f.save === "downloads" ? f.downloads : null;
+  $("feed-folder-row").hidden = !shown;
+  $<HTMLButtonElement>("feed-pick").hidden = f.save !== "folder";
+  $("feed-folder").textContent = shown ?? "";
+  $("feed-folder").title = shown ?? "";
 
   feedKeysToggle.setAttribute("aria-checked", String(f.shortcutOn));
   const where = f.platform === "macos" ? "Finder" : "Explorer";
@@ -304,10 +307,12 @@ async function setFeed(patch: Record<string, unknown>, busy?: HTMLButtonElement)
   }
 }
 
-feedBeside.addEventListener("click", () => void setFeed({ outDir: null }));
+feedBeside.addEventListener("click", () => void setFeed({ save: "beside" }));
+feedDownloads.addEventListener("click", () => void setFeed({ save: "downloads" }));
 feedFolder.addEventListener("click", () => {
-  // Choosing a folder is the switch: nothing changes if the dialog is closed.
+  // With no folder yet, picking one is the switch: nothing changes if the dialog is closed.
   if (settings.feed.outDir === null) void invoke("feed_pick_folder");
+  else void setFeed({ save: "folder" });
 });
 $("feed-pick").addEventListener("click", () => void invoke("feed_pick_folder"));
 

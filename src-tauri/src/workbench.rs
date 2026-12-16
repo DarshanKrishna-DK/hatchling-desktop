@@ -40,7 +40,7 @@ fn quiet<T>(work: impl FnOnce(&Ctx) -> T, out_dir: Option<&Path>) -> T {
 }
 
 fn out_dir(app: &AppHandle) -> Option<PathBuf> {
-    crate::state(app).cfg.lock().ok()?.feed_out_dir.clone().map(PathBuf::from).filter(|d| d.is_dir())
+    crate::feeding::results_dir(app)
 }
 
 fn home(app: &AppHandle) -> Option<PathBuf> {

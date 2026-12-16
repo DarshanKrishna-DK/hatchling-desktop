@@ -29,8 +29,12 @@ export interface Settings {
 
 /** Feed me settings (see src-tauri/src/feeding.rs). */
 export interface FeedSettings {
-  /** The folder results go to, or null to save each result next to the file it came from. */
+  /** The folder picked for results (used when `save` is "folder"). */
   outDir: string | null;
+  /** Where results are saved: next to the file, in Downloads, or in the picked folder. */
+  save: "beside" | "downloads" | "folder";
+  /** The Downloads folder. */
+  downloads: string | null;
   shortcutOn: boolean;
   /** Such as "Ctrl+Alt+H". */
   shortcut: string;

@@ -29,7 +29,9 @@ import type { MascotEl, StageLike } from "./shared";
 
 // ---------- What the Rust side sends (src-tauri/src/feed/mod.rs and jobs.rs) ----------
 
-type Kind = "pdf" | "image" | "svg" | "csv" | "json" | "markdown" | "zip" | "folder" | "video" | "audio" | "text" | "other";
+type Kind =
+  | "pdf" | "image" | "svg" | "csv" | "json" | "markdown" | "zip" | "folder" | "video" | "audio" | "text"
+  | "word" | "slides" | "sheet" | "html" | "yaml" | "xml" | "archive" | "other";
 interface Item {
   path: string;
   name: string;
@@ -1541,6 +1543,12 @@ export function initFeed(host: FeedHost) {
       if (d.savedPercent) bits.push(`${d.savedPercent}% smaller`);
       if (bits.length) text.append(h("span", `feed-card-meta${d.savedPercent ? " saved" : ""}`, bits.join(" · ")));
       if (d.note) text.append(h("span", "feed-card-meta", d.note));
+      const folder = folderOf(first.path);
+      if (folder) {
+        const where = h("span", "feed-card-meta", `Saved to ${folder.name}`);
+        where.title = folder.path;
+        text.append(where);
+      }
       const row = h("div", "feed-card-top");
       row.append(pic, text, closeButton());
       const foot = h("div", "feed-card-foot");
@@ -1551,6 +1559,15 @@ export function initFeed(host: FeedHost) {
       armDragOut(card);
     }
     return card;
+  }
+
+  /** The folder a result was saved in: its name and its full path. */
+  function folderOf(path: string): { name: string; path: string } | null {
+    const cut = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
+    if (cut <= 0) return null;
+    const dir = path.slice(0, cut);
+    const name = dir.slice(Math.max(dir.lastIndexOf("\\"), dir.lastIndexOf("/")) + 1) || dir;
+    return { name, path: dir };
   }
 
   /** Dragging a file card starts a real drag that any app can take. */

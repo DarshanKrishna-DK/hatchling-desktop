@@ -41,6 +41,9 @@ pub struct Config {
     pub hook_token: String,
     /// Feed me: the folder results go to. `None` saves each result next to the file it came from.
     pub feed_out_dir: Option<String>,
+    /// Feed me: where results are saved: "beside" (next to the file), "downloads" or "folder"
+    /// (`feed_out_dir`). Empty in older settings: then a set folder means "folder".
+    pub feed_save: String,
     /// Feed me: the keyboard shortcut that feeds the files selected in the file manager.
     pub feed_shortcut_on: bool,
     pub feed_shortcut: String,
@@ -74,6 +77,7 @@ impl Default for Config {
             hook_port: DEFAULT_HOOK_PORT,
             hook_token: String::new(),
             feed_out_dir: None,
+            feed_save: String::new(),
             feed_shortcut_on: true,
             feed_shortcut: DEFAULT_FEED_SHORTCUT.into(),
             feed_launch_key: true,
