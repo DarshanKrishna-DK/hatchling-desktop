@@ -19,9 +19,10 @@ pub struct Media {
     pub app: String,
 }
 
-/// Players that are for music only: watching along with them makes no sense.
+/// Players that are for music only: watching along with them makes no sense. Hatchling's own
+/// music shows in the media controls too (see smtc.rs).
 const MUSIC_APPS: &[&str] = &[
-    "spotify", "applemusic", "itunes", "zunemusic", "foobar", "musicbee", "winamp", "aimp", "tidal", "deezer",
+    "hatchling", "spotify", "applemusic", "itunes", "zunemusic", "foobar", "musicbee", "winamp", "aimp", "tidal", "deezer",
     "amazonmusic", "com.apple.music", "com.spotify.client", "youtube music", "soundcloud",
 ];
 
@@ -240,6 +241,7 @@ mod tests {
         assert!(is_music_app("com.spotify.client"));
         assert!(is_music_app("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App"));
         assert!(!is_music_app("Chrome"));
+        assert!(is_music_app("hatchling-desktop.exe"), "our own music is not a film");
     }
 
     #[test]

@@ -11,6 +11,10 @@ mod hit;
 mod hook;
 mod workbench;
 mod idle;
+mod clip;
+mod notice;
+mod shot;
+mod smtc;
 mod lofi;
 mod watch;
 
@@ -935,6 +939,17 @@ pub fn run() {
             set_circle,
             count_action,
             feeding::feed_circle,
+            clip::clip_read,
+            shot::shot_start,
+            shot::shot_frame,
+            shot::shot_take,
+            shot::shot_cancel,
+            shot::shot_open,
+            shot::shot_copy,
+            shot::shot_get,
+            shot::shot_set,
+            notice::notice_get,
+            notice::notice_set,
             workbench::workbench_open,
             workbench::bench_start,
             workbench::bench_pick,
@@ -1008,6 +1023,9 @@ pub fn run() {
                 access::show_gate(&handle);
             }
             lofi::setup(&handle);
+            shot::setup(&handle);
+            smtc::setup(&handle);
+            notice::spawn(&handle);
             build_tray(&handle)?;
             hit::spawn(&handle);
             access::spawn(&handle);

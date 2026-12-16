@@ -747,6 +747,8 @@ export function initFeed(host: FeedHost) {
         : { label: "Play music", hint: "Music for your mood, made on this computer", icon: "music", run: act("lofi") },
       make: { label: "Make", hint: "A QR code, a password or a colour", icon: "make", run: () => void openMake(reopen) },
       workbench: { label: "Workbench", hint: "Sign a PDF, frame a screenshot, edit a photo", icon: "bench", run: () => void openBench("frame") },
+      clipboard: { label: "Clipboard", hint: "Tidy the text you copied", icon: "clipboard", run: () => host.act("clipboard") },
+      screenshot: { label: "Screenshot", hint: "Pick an area of the screen", icon: "camera", run: act("screenshot") },
       wave: { label: "Wave", hint: "Say hello", icon: "wave", run: act("wave") },
       dance: { label: "Dance", hint: "A little dance", icon: "dance", run: act("dance") },
       nap: { label: "Nap", hint: "Sleep until you come back", icon: "moon", run: act("nap") },
@@ -1781,6 +1783,107 @@ export function initFeed(host: FeedHost) {
     host.end();
   }
 
+  // ---------- A card made elsewhere ----------
+
+  /** What a card from another file (Clipboard helper, Screenshot) can ask of the mascot. */
+  interface PanelUi {
+    /** The round close button for its top corner. */
+    closeButton(): HTMLButtonElement;
+    /** The content changed size: fit the window to it again. */
+    refit(): void;
+    close(): void;
+    /** A short happy nod, for a click that worked. */
+    nod(): void;
+  }
+
+  /**
+   * Show a card built by `build` above the mascot, the way a result card shows, until it is
+   * closed. `files` are what Enter shows in their folder and what dragging the card hands over.
+   */
+  async function showPanel(build: (ui: PanelUi) => HTMLDivElement, opts: { files?: string[]; thumb?: string } = {}) {
+    if (host.flags().hidden) return;
+    const mine = ++session;
+    clearRing(true);
+    closeCard(true);
+    hideNote();
+    hideProgress();
+    window.clearTimeout(ringTimer);
+    if (!active) {
+      if (!noticing) host.begin();
+      active = true;
+    }
+    noticing = false;
+    paths = [];
+    info = null;
+    phase = "card";
+    await setStage("full");
+    if (mine !== session) return;
+    let card: HTMLDivElement | null = null;
+    const ui: PanelUi = {
+      closeButton,
+      refit: () => {
+        if (card && mine === session && cardEl === card && stageMode === "parts") void setStage("parts", [rectOf(card)]);
+      },
+      close: () => {
+        if (mine === session) void finish();
+      },
+      nod: () => {
+        if (mine !== session) return;
+        face("happy");
+        squash([[1, 1], [1.04, 0.96, 0.4], [1, 1]], 260);
+      },
+    };
+    card = build(ui);
+    card.style.visibility = "hidden";
+    layer.append(card);
+    cardEl = card;
+    cardFiles = opts.files ?? [];
+    cardThumb = opts.thumb;
+    if (cardFiles.length) armDragOut(card);
+    place();
+    const r = card.getBoundingClientRect();
+    await makeRoom({ l: -r.width / 2 - 12, t: -(88 + r.height + 14), r: r.width / 2 + 12, b: 100 });
+    if (mine !== session || cardEl !== card) return;
+    place();
+    card.style.visibility = "";
+    if (reduced()) card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
+    else
+      card.animate(
+        [
+          { opacity: 0, transform: "translate(-50%, 10px) scale(0.92)" },
+          { opacity: 1, transform: "translate(-50%, 0) scale(1)" },
+        ],
+        { duration: 260, easing: EASE, fill: "backwards" },
+      );
+    face("happy");
+    host.bump(2200);
+    await wait(reduced() ? 200 : 300);
+    if (mine !== session || cardEl !== card) return;
+    face("neutral");
+    void setStage("parts", [rectOf(card)]);
+  }
+
+  /** A camera snap: a flash in front of the mascot, a blink and a click. */
+  function snap() {
+    if (host.flags().hidden) return;
+    host.sound("click", 0.35);
+    face("wink");
+    window.setTimeout(() => face("happy"), 380);
+    if (reduced()) return;
+    place();
+    const flash = h("div", "feed-snap");
+    layer.append(flash);
+    flash.animate(
+      [
+        { opacity: 0, transform: "translate(-50%, -50%) scale(0.4)" },
+        { opacity: 0.95, transform: "translate(-50%, -50%) scale(1)", offset: 0.25 },
+        { opacity: 0, transform: "translate(-50%, -50%) scale(1.5)" },
+      ],
+      { duration: 420, easing: "ease-out" },
+    ).onfinish = () => flash.remove();
+    squash([[1, 1], [1.08, 0.9, 0.3], [0.97, 1.04, 0.65], [1, 1]], 360);
+  }
+
   // ---------- Keys ----------
 
   window.addEventListener("keydown", (e) => {
@@ -1915,5 +2018,5 @@ export function initFeed(host: FeedHost) {
     if (waiting) window.setTimeout(() => void feed(waiting.paths, waiting.source), 1200);
   }
 
-  return { listen: start, abandon };
+  return { listen: start, abandon, showPanel, snap };
 }

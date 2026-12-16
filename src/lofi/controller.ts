@@ -51,6 +51,8 @@ export interface LofiHandle {
    */
   setActivityMood(mood: string): boolean;
   state(): LofiState;
+  /** Notice what I do: a music app came to the front. Headphones on and a sway for `ms`. */
+  listenAlong(ms: number): void;
 }
 
 export const trackInfo = (t: TrackRecipe): TrackInfo => ({
@@ -288,6 +290,16 @@ export function startLofi(host: LofiHost): LofiHandle {
 
   const otherMusic = () => !!other && other.playing && other.music && prefs.others && !host.watching();
 
+  /** Until then the mascot sways along to a music app in front (Notice what I do). */
+  let alongUntil = 0;
+  let alongTimer = 0;
+  function listenAlong(ms: number) {
+    alongUntil = performance.now() + ms;
+    window.clearTimeout(alongTimer);
+    alongTimer = window.setTimeout(updateMascot, ms + 20);
+    updateMascot();
+  }
+
   function updateMascot() {
     if (engine.status === "playing") {
       window.clearTimeout(danceTimer);
@@ -299,6 +311,10 @@ export function startLofi(host: LofiHost): LofiHandle {
     } else if (otherMusic()) {
       mascot.setMusic(true);
       if (!danceTimer) danceSoon(900);
+    } else if (performance.now() < alongUntil) {
+      window.clearTimeout(danceTimer);
+      danceTimer = 0;
+      mascot.setMusic(true);
     } else {
       window.clearTimeout(danceTimer);
       danceTimer = 0;
@@ -518,6 +534,7 @@ export function startLofi(host: LofiHost): LofiHandle {
     command,
     setActivityMood: setMood,
     state: snapshot,
+    listenAlong,
   };
   return handle;
 }

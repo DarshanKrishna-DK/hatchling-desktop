@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hatchling screenshot</title>
+    <script type="module" src="/src/shot/overlay.ts"></script>
+  </head>
+  <body>
+    <!-- One screen, as it was when the screenshot started, dimmed. Drag to pick an area. -->
+    <img class="shot-screen" id="screen" alt="" draggable="false" />
+    <div class="shot-dim" id="dim"></div>
+    <div class="shot-area" id="area" hidden><span class="shot-size" id="size"></span></div>
+    <div class="shot-bar" id="bar" role="toolbar" aria-label="Screenshot">
+      <span class="shot-hint">Drag to pick an area</span>
+      <button type="button" class="shot-whole" id="whole">Whole screen</button>
+      <button type="button" class="shot-cancel" id="cancel">Cancel <kbd>Esc</kbd></button>
+    </div>
+  </body>
+</html>

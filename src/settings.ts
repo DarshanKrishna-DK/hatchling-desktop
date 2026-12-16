@@ -11,6 +11,7 @@ import gunduUrl from "../src-tauri/icons/128x128@2x.png";
 import { findMascotId, GUNDU_JSON } from "./gundu";
 import { governPreview } from "./preview-governor";
 import { initLofiSettings } from "./lofi/settings-section";
+import { initHelperSettings } from "./helpers-settings";
 import { CIRCLE_ACTIONS, CIRCLE_NAMES } from "./circle";
 import { getSettings, routeLinksToBrowser, type MascotEl, type SavedMascot, type Settings, type WatchStatus } from "./shared";
 
@@ -707,6 +708,7 @@ async function main() {
     renderWatch();
   });
   initLofiSettings();
+  initHelperSettings();
   void loadSaved();
   // Back in front, perhaps after saving a new mascot on the site: read the list again.
   void win.onFocusChanged(({ payload }) => {
