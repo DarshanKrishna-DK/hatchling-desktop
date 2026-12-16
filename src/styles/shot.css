@@ -31,7 +31,8 @@ body {
   display: block;
   -webkit-user-drag: none;
 }
-/* The whole screen is dimmed until an area is picked; then the area's shadow does the dimming. */
+/* The whole screen is dimmed. The area picked shows the screen at full brightness again: it
+   carries the same picture, lined up with the one below. */
 .shot-dim {
   position: fixed;
   inset: 0;
@@ -42,19 +43,16 @@ body {
 .ready .shot-dim {
   opacity: 1;
 }
-.shot-dim.picking {
-  opacity: 0;
-  transition: none;
-}
 .shot-area {
   position: fixed;
   left: 0;
   top: 0;
   box-sizing: border-box;
   border: 1.5px solid #fff;
-  box-shadow:
-    0 0 0 1px rgb(17 17 16 / 0.35),
-    0 0 0 100vmax var(--veil);
+  background-size: 100vw 100vh;
+  background-repeat: no-repeat;
+  background-origin: border-box;
+  box-shadow: 0 0 0 1px rgb(17 17 16 / 0.35);
   pointer-events: none;
 }
 .shot-size {

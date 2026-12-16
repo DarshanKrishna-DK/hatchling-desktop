@@ -12,7 +12,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 const index = (window as unknown as { __HATCHLING_SHOT__?: number }).__HATCHLING_SHOT__ ?? 0;
 const win = getCurrentWindow();
 const screen = document.getElementById("screen") as HTMLImageElement;
-const dim = document.getElementById("dim") as HTMLDivElement;
 const area = document.getElementById("area") as HTMLDivElement;
 const size = document.getElementById("size") as HTMLSpanElement;
 const bar = document.getElementById("bar") as HTMLDivElement;
@@ -27,7 +26,9 @@ let done = false;
 async function load() {
   try {
     const bytes = await invoke<ArrayBuffer>("shot_frame", { index });
-    screen.src = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+    const url = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+    screen.src = url;
+    area.style.backgroundImage = `url("${url}")`;
     await screen.decode();
   } catch {
     // Without its picture the window has nothing to show: give up on the whole screenshot.
@@ -59,7 +60,7 @@ function cancel() {
 
 function draw() {
   area.hidden = rect.w < 1 || rect.h < 1;
-  dim.classList.toggle("picking", !area.hidden);
+  area.style.backgroundPosition = `${-rect.x}px ${-rect.y}px`;
   area.style.transform = `translate(${rect.x}px, ${rect.y}px)`;
   area.style.width = `${rect.w}px`;
   area.style.height = `${rect.h}px`;

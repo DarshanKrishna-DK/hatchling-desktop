@@ -20,6 +20,9 @@
   gap: 5px;
   margin-top: 9px;
 }
+.clip-chips[hidden] {
+  display: none;
+}
 .feed .clip-chip {
   height: 24px;
   padding: 0 10px;
