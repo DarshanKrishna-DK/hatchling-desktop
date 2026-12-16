@@ -90,7 +90,7 @@ If your computer is set to reduce motion (Windows: Settings > Accessibility > Vi
 Click your mascot and its actions open around it. Ctrl + Alt + H with nothing selected opens the same circle where your cursor is. Pick with the mouse, the arrow keys and Enter, or the number next to an action. Esc closes it.
 
 - Up to 6 actions sit around the mascot. To start with these are **Stay here**, **Pick files**, **Paste**, **Play lofi**, **Make** and **Dance**.
-- The dots open a list of everything else: Pick folder, Workbench, Wave, Celebrate, Nap, Walk, Watch with me, Wander, Change mascot, Settings, Go to the corner and Hide.
+- The dots open a list of everything else: Pick folder, Workbench, Wave, Nap, Walk, Watch with me, Wander, Change mascot, Settings and Hide.
 - In the settings window, under **Actions circle**, choose which actions are pinned and their order (drag a row, or use the up and down arrow keys). **Put my most used actions first** sorts the pinned ones by how often you use them. The count stays on this computer and is never sent anywhere.
 
 **Make** creates small things from a few words, with no file needed:
@@ -100,9 +100,8 @@ Click your mascot and its actions open around it. Ctrl + Alt + H with nothing se
 | QR code | A QR code of the link or text you type, or of the text you copied. Saved as PNG and SVG, and the picture is copied too |
 | Password | A strong password, copied to the clipboard. It is never shown, saved or written to any log |
 | Colour pick | Point at any colour on the screen and hold still. You get its HEX, RGB and HSL values; HEX is copied. It reads the one dot under the cursor and nothing else |
-| Gradient | A gradient picture (wide, square or tall) from two colours, with the CSS for it copied |
 
-Made files go to the folder you chose for results, or to `Documents\Hatchling`.
+Made files go to Downloads or the folder you picked for results. When results go next to the file, they go to `Documents\Hatchling`, as there is no file to put them next to.
 
 ### Feed me
 
@@ -110,27 +109,35 @@ Drag files or a folder onto your mascot. It opens its mouth as they come near, e
 
 | You feed it | It can |
 | --- | --- |
-| One PDF | Shrink it, split it, pick, delete, reorder or rotate pages, add a watermark or page numbers, protect it with a password or unlock it, sign it, turn pages into pictures, get the pictures inside it, copy the text or save it as a text file |
+| One PDF | Shrink it, split it, pick, delete or rotate pages, add a watermark or page numbers, protect it with a password or unlock it, sign it, turn pages into pictures, or copy the text |
 | Several PDFs | Merge them, or merge and shrink |
-| Pictures | Shrink, convert (PNG, JPG, WebP, AVIF), resize, crop to a shape, rotate or flip, fit to social sizes, remove a plain background, strip location and camera info, get the colours, make a PDF, copy the text in the picture, edit, or frame a screenshot. An SVG becomes a PNG |
-| A video (Windows) | Shrink it, make it an MP4, trim it, make a GIF, get the sound, get a sheet of frames, see its details |
-| A sound file (Windows) | Convert it (MP3, M4A, WAV, FLAC), trim it, see its details |
-| A CSV file | Make it an Excel file or JSON, clean it, see stats for each column |
-| A JSON file | Format it, check it, make it a CSV |
-| A Markdown file | Make it a PDF or a web page |
+| Pictures (PNG, JPG, WebP, AVIF, GIF, BMP, TIFF, ICO, HEIC) | Shrink, convert, resize, crop to a shape, rotate or flip, strip location and camera info, make a PDF, copy the text in the picture, edit, or frame a screenshot |
+| An SVG drawing | Draw it as a PNG at the size you pick, convert it to the other picture kinds, or put it in a PDF |
+| A video: MP4, MOV, M4V, AVI, MKV, WebM, WMV (Windows) | Shrink it, make it an MP4, trim it, make a GIF, or get the sound |
+| A sound file: MP3, M4A, AAC, WAV, FLAC, OGG, Opus, WMA (Windows) | Convert it to MP3, M4A, WAV or FLAC, or trim it |
+| A Word file (DOCX) | Make it a PDF, plain text, Markdown or a web page |
+| A PowerPoint or Excel file (PPTX, XLSX) | Make it a PDF |
+| A table or data file: CSV, TSV, XLSX, XLS, ODS, JSON, YAML, XML | Convert it to the other kinds where that makes sense, for example CSV to Excel, Excel to CSV, JSON to YAML or XML to JSON. A JSON file can also be laid out so it is easy to read |
+| Text, Markdown or a web page (TXT, MD, HTML) | Make it a PDF, or turn it into one of the other two |
 | A folder | Zip it, show what takes the space, find duplicate files |
-| A zip file | Unzip it |
-| Anything | See a File info card (kind, size, dates, checksum), zip it, copy its path |
+| A ZIP, 7z, TAR, TAR.GZ or GZ file | Open it into a new folder |
+| Anything | See a File info card (kind, size, dates, checksum), zip it or pack it as .tar.gz, copy its path |
 
-The ring shows the 7 most useful actions first. **More** shows the rest.
+The ring shows the 7 most useful actions first. **More** shows the rest. What the ring offers depends on what the file really is, not on its name.
 
-Video and sound use the encoders that come with Windows (Media Foundation), so there is nothing extra to install. They are not ready on macOS yet.
+**Convert picks.** Convert shows the kinds that make sense for the file, so a picture is never offered as a spreadsheet. A favicon (ICO) holds the picture at 16, 32, 48, 64, 128 and 256 pixels.
+
+**Office files.** Word, PowerPoint and Excel files become PDFs with the converter built into Hatchling, which needs nothing else. When Microsoft Office or LibreOffice is on the computer, **Exact PDF** asks it for a copy that looks exactly like the original. Old .doc, .xls and .ppt files need one of those two; without them, the mascot says so.
+
+**HEIC photos** from phones open with the HEIF Image Extensions that Windows uses for the Photos app. If they are missing, the mascot says which free extension from the Microsoft Store to add. The same goes for AVIF pictures and the AV1 Video Extension.
+
+Video and sound use the encoders that come with Windows (Media Foundation), so there is nothing extra to install. Video kinds that Windows cannot read, such as some MKV and WebM files, get a plain message. They are not ready on macOS yet.
 
 **The workbench.** Three tools need more room than a ring, so they open in their own window: **Sign** a PDF (draw or type a signature, drag it into place, and keep it on this computer for next time), **Frame** a screenshot (background colour or gradient, room around it, round corners, a shadow) and **Edit** a photo (crop, turn, flip, brightness, contrast, colour and a few filters). Open it from the ring after feeding a PDF or a picture, or choose **Workbench** in the actions circle. Ctrl + S saves, Alt + 1 to 3 changes tool, Esc closes the window.
 
 Good to know:
 
-- **Your files are never changed.** Each result is a new file with a new name, next to the file it came from. You can pick one folder for all results in the settings window instead.
+- **Your files are never changed.** Each result is a new file with a new name. Under **Save results** in the settings window, choose where results go: **Next to the file** it came from, **Downloads**, or **A folder I pick**. The card says which folder each result is in.
 - **Everything is done on your computer.** No file is sent anywhere. Reading text in pictures and PDFs uses the reader that comes with Windows.
 - Big jobs show a ring that fills up. Click the small cross to stop one. A stopped job leaves nothing behind.
 - If something goes wrong, the mascot coughs the file back up and says why.

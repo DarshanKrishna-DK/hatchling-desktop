@@ -11,7 +11,10 @@
 //! next to the input (or in the folder chosen in settings) and never overwrite anything, and
 //! nothing leaves the computer.
 
+pub mod archive;
 pub mod bench;
+pub mod data;
+pub mod docs;
 pub mod folder;
 pub mod hash;
 pub mod images;
@@ -34,6 +37,10 @@ pub mod pdf_more;
 pub mod pictures;
 pub mod sniff;
 pub mod tables;
+pub mod wic;
+pub mod oggsound;
+#[cfg(test)]
+mod formats_check;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -65,6 +72,12 @@ pub enum Kind {
     Slides,
     /// An Excel or OpenDocument spreadsheet.
     Sheet,
+    /// A web page.
+    Html,
+    Yaml,
+    Xml,
+    /// A 7z, TAR, TAR.GZ or GZ file (ZIP is `Zip`).
+    Archive,
     Other,
 }
 
@@ -322,6 +335,11 @@ fn choice(id: &'static str, label: &'static str, default: &'static str, choices:
     OptSpec::Choice { id, label, default, choices: choices.iter().map(|(value, label)| Choice { value, label }).collect(), list: false }
 }
 
+/// A choice with many or long names, shown as a list.
+fn list(id: &'static str, label: &'static str, default: &'static str, choices: &[(&'static str, &'static str)]) -> OptSpec {
+    OptSpec::Choice { id, label, default, choices: choices.iter().map(|(value, label)| Choice { value, label }).collect(), list: true }
+}
+
 fn text(id: &'static str, label: &'static str, placeholder: &'static str, hint: &'static str) -> OptSpec {
     OptSpec::Text { id, label, placeholder, hint, secret: false, optional: false }
 }
@@ -406,7 +424,8 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
         if pictures::can_avif() {
             formats.push(("avif", "AVIF"));
         }
-        out.push(action("img.convert", "Convert", "Save as another kind of picture", "convert", vec![choice("format", "Save as", "jpg", &formats)]));
+        formats.extend([("gif", "GIF"), ("bmp", "BMP"), ("tiff", "TIFF"), ("ico", "ICO, a favicon")]);
+        out.push(action("img.convert", "Convert", "Save as another kind of picture", "convert", vec![list("format", "Save as", "jpg", &formats)]));
         out.push(action(
             "img.resize",
             "Resize",
@@ -445,15 +464,28 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
             "images",
             vec![choice("size", "Size", "1024", &[("original", "As it is"), ("512", "512"), ("1024", "1024"), ("2048", "2048")])],
         ));
+        out.push(action(
+            "img.convert",
+            "Convert",
+            "Draw it as another kind of picture",
+            "convert",
+            vec![list("format", "Save as", "jpg", &[("jpg", "JPG"), ("webp", "WebP"), ("gif", "GIF"), ("bmp", "BMP"), ("tiff", "TIFF"), ("ico", "ICO, a favicon")])],
+        ));
+        out.push(action("img.pdf", "Make PDF", if n > 1 { "Put them in one PDF" } else { "Put it in a PDF" }, "pdf", vec![]));
     } else if all(Kind::Csv) && one {
         out.push(action("csv.xlsx", "To Excel", "Save as a spreadsheet", "sheet", vec![]));
-        out.push(action("csv.json", "To JSON", "Save the rows as JSON", "braces", vec![]));
+        push_data(&mut out, &items[0]);
     } else if all(Kind::Json) && one {
         out.push(action("json.format", "Format", "Lay it out so it is easy to read", "braces", vec![]));
-        out.push(action("json.csv", "To CSV", "Turn a list of things into a table", "sheet", vec![]));
+        push_data(&mut out, &items[0]);
+    } else if (all(Kind::Yaml) || all(Kind::Xml)) && one {
+        push_data(&mut out, &items[0]);
+    } else if (all(Kind::Text) || all(Kind::Html)) && one {
+        push_docs(&mut out, &items[0]);
     } else if all(Kind::Markdown) && one {
         out.push(action("md.pdf", "To PDF", "Lay it out as a PDF", "pdf", vec![]));
-        out.push(action("md.html", "To HTML", "Save as a web page", "code", vec![]));
+        out.push(action("md.html", "To web page", "Save as a web page", "code", vec![]));
+        out.push(action("docs.txt", "To text", "Save the words without the marks", "textfile", vec![]));
     } else if all(Kind::Video) && one && media::available() {
         let trim = || {
             vec![
@@ -491,12 +523,17 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
             }
         }
         if kind == Some(office::OfficeKind::Docx) {
-            out.push(action("doc.txt", "To text", "Save the words as a text file", "textfile", vec![]));
-            out.push(action("doc.md", "To Markdown", "Save it as Markdown, pictures in a folder", "code", vec![]));
-            out.push(action("doc.html", "To web page", "Save it as one web page", "code", vec![]));
+            out.push(action("doc.txt", "Text", "Save the words as a text file", "textfile", vec![]));
+            out.push(action("doc.md", "Markdown", "Save it as Markdown, pictures in a folder", "code", vec![]));
+            out.push(action("doc.html", "Web page", "Save it as one web page", "code", vec![]));
+        }
+        if all(Kind::Sheet) {
+            push_data(&mut out, &items[0]);
         }
     } else if all(Kind::Zip) && one {
         out.push(action("zip.unzip", "Unzip here", "Unpack into a new folder", "unzip", vec![]));
+    } else if all(Kind::Archive) && one {
+        out.push(action("archive.open", "Open here", "Unpack into a new folder", "unzip", vec![]));
     }
 
     // For anything: a card about the file, zip (unless that is already offered or it is a zip),
@@ -507,6 +544,9 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
     }
     if !out.iter().any(|a| a.id == "folder.zip") && !(all(Kind::Zip) && one) {
         out.push(action("any.zip", "Zip", if n > 1 { "Pack them into one zip file" } else { "Pack it into a zip file" }, "zip", vec![]));
+    }
+    if !(all(Kind::Zip) || all(Kind::Archive)) || n > 1 {
+        out.push(action("any.targz", "Make .tar.gz", if n > 1 { "Pack them into one .tar.gz file" } else { "Pack it into a .tar.gz file" }, "zip", vec![]));
     }
     if !has_folder {
         out.push(action(
@@ -523,6 +563,29 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
         first.primary = true;
     }
     out
+}
+
+/// "Convert" for tables and data, with the kinds that make sense for this file.
+fn push_data(out: &mut Vec<Action>, item: &Item) {
+    if let Some(kind) = data::kind_of(Path::new(&item.path)) {
+        let targets = data::targets_for(kind);
+        if let Some(first) = targets.first() {
+            out.push(action("data.convert", "Convert", "Save as another kind of table or data", "convert", vec![list("to", "Save as", first.0, targets)]));
+        }
+    }
+}
+
+/// To PDF and the other kinds of document, for text and web pages.
+fn push_docs(out: &mut Vec<Action>, item: &Item) {
+    let Some(kind) = docs::kind_of(Path::new(&item.path)) else { return };
+    let targets = docs::targets_for(kind);
+    if targets.iter().any(|t| t.0 == "pdf") {
+        out.push(action("docs.pdf", "To PDF", "Lay it out as a PDF", "pdf", vec![]));
+    }
+    let rest: Vec<(&'static str, &'static str)> = targets.iter().copied().filter(|t| t.0 != "pdf").collect();
+    if let Some(first) = rest.first() {
+        out.push(action("docs.convert", "Convert", "Save as another kind of document", "convert", vec![list("to", "Save as", first.0, &rest)]));
+    }
 }
 
 // ---------- Run ----------
@@ -594,6 +657,12 @@ pub fn run(action: &str, inputs: &[PathBuf], options: &Value, ctx: &Ctx) -> Res<
         "aud.convert" => media::to_audio(&inputs[0], opt(options, "format", "mp3"), ctx),
         "aud.trim" => media::trim_audio(&inputs[0], opt(options, "start", ""), opt(options, "end", ""), ctx),
         "doc.pdf" => office::to_pdf(&inputs[0], ctx),
+        "docs.pdf" => docs::convert(&inputs[0], "pdf", ctx),
+        "docs.txt" => docs::convert(&inputs[0], "txt", ctx),
+        "docs.convert" => docs::convert(&inputs[0], opt(options, "to", "md"), ctx),
+        "data.convert" => data::convert(&inputs[0], opt(options, "to", "json"), ctx),
+        "archive.open" => archive::open(&inputs[0], ctx),
+        "any.targz" => archive::make_tar_gz(inputs, ctx),
         "doc.exact" => office_exact::exact_pdf(&inputs[0], ctx),
         "doc.txt" => office_docx::docx_to_text(&inputs[0], ctx),
         "doc.md" => office_docx::docx_to_markdown(&inputs[0], ctx),
@@ -703,7 +772,7 @@ mod tests {
 
         assert_eq!(ids(&[item(Kind::Zip, None)])[0], "zip.unzip");
         let mixed = ids(&[item(Kind::Pdf, None), item(Kind::Image, None)]);
-        assert_eq!(mixed, vec!["any.zip", "any.checksum", "any.copy_path"]);
+        assert_eq!(mixed, vec!["any.zip", "any.targz", "any.checksum", "any.copy_path"]);
 
         // The second helping.
         for id in ["pdf.protect", "pdf.watermark", "pdf.numbers", "pdf.delete", "any.info"] {
@@ -719,8 +788,8 @@ mod tests {
         }
         assert!(!pictures.contains(&"wb.photo"), "one picture at a time");
         assert_eq!(ids(&[item(Kind::Svg, None)])[0], "svg.png");
-        assert_eq!(ids(&[item(Kind::Csv, None)])[..2], ["csv.xlsx", "csv.json"]);
-        assert_eq!(ids(&[item(Kind::Json, None)])[..2], ["json.format", "json.csv"]);
+        assert_eq!(ids(&[item(Kind::Csv, None)])[0], "csv.xlsx");
+        assert_eq!(ids(&[item(Kind::Json, None)])[0], "json.format");
         assert_eq!(ids(&[item(Kind::Markdown, None)])[..2], ["md.pdf", "md.html"]);
         // Labels stay short enough for a round button.
         for kind in [Kind::Pdf, Kind::Image, Kind::Svg, Kind::Csv, Kind::Json, Kind::Markdown, Kind::Folder, Kind::Zip, Kind::Video, Kind::Audio, Kind::Text, Kind::Other] {

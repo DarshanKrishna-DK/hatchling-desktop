@@ -13,7 +13,28 @@ const UNREADABLE: &str = "I could not open this picture.";
 
 /// Width and height from the file header only.
 pub fn dimensions(path: &Path) -> Option<(u32, u32)> {
-    ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_dimensions().ok()
+    ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_dimensions().ok().or_else(|| super::wic::dimensions(path))
+}
+
+/// The first bytes of a file.
+fn head_of(path: &Path) -> Vec<u8> {
+    use std::io::Read;
+    let mut head = vec![0u8; 4096];
+    let n = std::fs::File::open(path).and_then(|mut f| f.read(&mut head)).unwrap_or(0);
+    head.truncate(n);
+    head
+}
+
+/// "heif" or "avif" for the pictures that need a Windows codec to open, by their content.
+fn codec_kind(path: &Path) -> Option<&'static str> {
+    use std::io::Read;
+    let mut head = [0u8; 64];
+    let n = std::fs::File::open(path).and_then(|mut f| f.read(&mut head)).ok()?;
+    match infer::get(&head[..n])?.mime_type() {
+        "image/heif" | "image/heic" | "image/heif-sequence" | "image/heic-sequence" => Some("heif"),
+        "image/avif" => Some("avif"),
+        _ => None,
+    }
 }
 
 /// What kind of picture the file really is.
@@ -31,6 +52,28 @@ pub struct Loaded {
 
 pub fn load_full(path: &Path) -> Res<Loaded> {
     check_size(path)?;
+    if super::sniff::kind_of_bytes(&head_of(path), path) == super::Kind::Svg {
+        // A drawing: draw it, at least 1024 pixels on its long side.
+        let data = std::fs::read(path)?;
+        let mut img = super::pictures::draw_svg(&data, path.parent(), None)?;
+        if img.width().max(img.height()) < 1024 {
+            img = super::pictures::draw_svg(&data, path.parent(), Some(1024))?;
+        }
+        return Ok(Loaded { image: DynamicImage::ImageRgba8(img), icc: None, format: None });
+    }
+    match load_own(path) {
+        Ok(l) => Ok(l),
+        Err(Fail::Cancelled) => Err(Fail::Cancelled),
+        // HEIC, AVIF and the rest: the codecs Windows has.
+        Err(_) => {
+            let kind = codec_kind(path);
+            let image = super::wic::decode(path, kind).map_err(Fail::Msg)?;
+            Ok(Loaded { image: simple(image), icc: None, format: None })
+        }
+    }
+}
+
+fn load_own(path: &Path) -> Res<Loaded> {
     let mut reader = ImageReader::open(path)?.with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(1024 * 1024 * 1024);
@@ -256,6 +299,11 @@ pub(super) enum Fmt {
     Jpg,
     Webp,
     Avif,
+    Gif,
+    Bmp,
+    Tiff,
+    /// A favicon: the picture at 16 to 256 pixels in one file.
+    Ico,
 }
 
 impl Fmt {
@@ -265,6 +313,10 @@ impl Fmt {
             Fmt::Jpg => "jpg",
             Fmt::Webp => "webp",
             Fmt::Avif => "avif",
+            Fmt::Gif => "gif",
+            Fmt::Bmp => "bmp",
+            Fmt::Tiff => "tiff",
+            Fmt::Ico => "ico",
         }
     }
     fn parse(s: &str) -> Res<Self> {
@@ -273,7 +325,11 @@ impl Fmt {
             "jpg" | "jpeg" => Ok(Fmt::Jpg),
             "webp" => Ok(Fmt::Webp),
             "avif" => Ok(Fmt::Avif),
-            _ => fail("I can save pictures as PNG, JPG, WebP or AVIF."),
+            "gif" => Ok(Fmt::Gif),
+            "bmp" => Ok(Fmt::Bmp),
+            "tif" | "tiff" => Ok(Fmt::Tiff),
+            "ico" => Ok(Fmt::Ico),
+            _ => fail("I can save pictures as PNG, JPG, WebP, AVIF, GIF, BMP, TIFF or ICO."),
         }
     }
     /// The format to keep a picture in when the action does not change it.
@@ -295,7 +351,49 @@ pub(super) fn encode(loaded: &Loaded, image: &DynamicImage, fmt: Fmt, quality: u
         Fmt::Png => encode_png(image, icc),
         Fmt::Webp => encode_webp(image, quality, icc),
         Fmt::Avif => encode_avif(image, quality),
+        Fmt::Gif => encode_gif(image),
+        Fmt::Bmp => encode_plain(image, ImageFormat::Bmp),
+        Fmt::Tiff => encode_plain(image, ImageFormat::Tiff),
+        Fmt::Ico => encode_ico(image),
     }
+}
+
+/// BMP and TIFF, as they are (no quality setting).
+fn encode_plain(img: &DynamicImage, format: ImageFormat) -> Res<Vec<u8>> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    let img = if has_real_alpha(img) { DynamicImage::ImageRgba8(img.to_rgba8()) } else { DynamicImage::ImageRgb8(img.to_rgb8()) };
+    img.write_to(&mut out, format).map_err(|_| Fail::Msg("I could not save this picture.".into()))?;
+    Ok(out.into_inner())
+}
+
+/// A still GIF: 256 colours, picked for this picture.
+fn encode_gif(img: &DynamicImage) -> Res<Vec<u8>> {
+    if img.width() > 65535 || img.height() > 65535 {
+        return fail("This picture is too large to save as GIF.");
+    }
+    super::media::encode_gif(&[img.to_rgba8()], 0)
+}
+
+/// Favicon sizes, each square, the picture fitted in the middle.
+const ICO_SIZES: [u32; 6] = [16, 32, 48, 64, 128, 256];
+
+fn encode_ico(img: &DynamicImage) -> Res<Vec<u8>> {
+    use image::codecs::ico::{IcoEncoder, IcoFrame};
+    let bad = || Fail::Msg("I could not make a favicon of this picture.".into());
+    let mut frames = Vec::new();
+    for size in ICO_SIZES {
+        let s = size as f64 / img.width().max(img.height()) as f64;
+        let (w, h) = (((img.width() as f64 * s).round() as u32).clamp(1, size), ((img.height() as f64 * s).round() as u32).clamp(1, size));
+        let fitted = resize_to(img, w, h).unwrap_or_else(|| img.clone()).to_rgba8();
+        let mut square = image::RgbaImage::new(size, size);
+        let (x, y) = ((size - fitted.width().min(size)) / 2, (size - fitted.height().min(size)) / 2);
+        image::imageops::overlay(&mut square, &fitted, x as i64, y as i64);
+        let frame = IcoFrame::as_png(square.as_raw(), size, size, image::ExtendedColorType::Rgba8).map_err(|_| bad())?;
+        frames.push(frame);
+    }
+    let mut out = Vec::new();
+    IcoEncoder::new(&mut out).encode_images(&frames).map_err(|_| bad())?;
+    Ok(out)
 }
 
 /// AVIF, written by the `ravif` encoder (all Rust, no system library). Slower than the others.
@@ -412,7 +510,7 @@ pub fn shrink(inputs: &[PathBuf], level: &str, ctx: &Ctx) -> Res<Outcome> {
             Fmt::Png if colors == 0 => (encode_png(&loaded.image, loaded.icc.as_deref())?, "png"),
             Fmt::Png => (encode_png_palette(&loaded.image, colors)?, "png"),
             Fmt::Webp => (encode_webp(&loaded.image, jpeg_q, loaded.icc.as_deref())?, "webp"),
-            Fmt::Jpg | Fmt::Avif => (encode_jpeg_with(&loaded.image, jpeg_q, loaded.icc.as_deref())?, "jpg"),
+            _ => (encode_jpeg_with(&loaded.image, jpeg_q, loaded.icc.as_deref())?, "jpg"),
         };
         if bytes.len() as f64 > size as f64 * 0.97 {
             return fail(format!("{} is already as small as I can make it.", file_name(path)));
@@ -519,7 +617,38 @@ mod tests {
         // WebP and PNG keep them.
         assert_eq!(load(&dir.path("pic.webp")).unwrap().to_rgba8().get_pixel(60, 10).0[3], 0);
         assert_eq!(std::fs::read(&src).unwrap(), before, "the input is untouched");
-        assert!(run_now("img.convert", &[src], json!({ "format": "tiff" })).is_err());
+        for (format, kind) in [("gif", ImageFormat::Gif), ("bmp", ImageFormat::Bmp), ("tiff", ImageFormat::Tiff)] {
+            let out = run_now("img.convert", &[src.clone()], json!({ "format": format })).unwrap();
+            assert_eq!(format_of(&out.outputs[0]), Some(kind), "{format}");
+            assert_eq!(dimensions(&out.outputs[0]), Some((64, 48)), "{format}");
+        }
+        assert!(run_now("img.convert", &[src], json!({ "format": "psd" })).is_err());
+    }
+
+    #[test]
+    fn a_favicon_holds_every_size_and_keeps_the_shape() {
+        let dir = TempDir::new("img-ico");
+        let src = dir.path("logo.png");
+        image::RgbaImage::from_pixel(300, 150, image::Rgba([200, 30, 30, 255])).save(&src).unwrap();
+        let out = run_now("img.convert", &[src], json!({ "format": "ico" })).unwrap();
+        let bytes = std::fs::read(&out.outputs[0]).unwrap();
+        assert_eq!(&bytes[..4], &[0, 0, 1, 0]);
+        assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]) as usize, ICO_SIZES.len());
+        // The image crate opens the largest one: 256 square, the wide logo in the middle.
+        let ico = load(&out.outputs[0]).unwrap().to_rgba8();
+        assert_eq!(ico.dimensions(), (256, 256));
+        assert_eq!(ico.get_pixel(128, 128).0, [200, 30, 30, 255]);
+        assert_eq!(ico.get_pixel(128, 10).0[3], 0);
+    }
+
+    #[test]
+    fn an_svg_drawing_converts_like_a_picture() {
+        let dir = TempDir::new("img-svg");
+        let src = dir.path("mark.svg");
+        std::fs::write(&src, r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#0a8"/></svg>"##).unwrap();
+        let out = run_now("img.convert", &[src], json!({ "format": "jpg" })).unwrap();
+        assert_eq!(format_of(&out.outputs[0]), Some(ImageFormat::Jpeg));
+        assert_eq!(dimensions(&out.outputs[0]), Some((1024, 512)));
     }
 
     #[test]

@@ -27,7 +27,34 @@ pub fn kind_and_office(path: &Path) -> (Kind, Option<OfficeKind>) {
             return (kind, Some(k));
         }
     }
+    let head = &head[..n];
+    if kind == Kind::Video && asf_sound_only(head) {
+        return (Kind::Audio, None);
+    }
+    if matches!(kind, Kind::Other) && super::archive::sniff(head).is_some_and(|a| a != super::archive::ArchiveKind::Zip) {
+        return (Kind::Archive, None);
+    }
+    if matches!(kind, Kind::Text) {
+        use super::data::DataKind;
+        match super::data::sniff(path, head) {
+            Some(DataKind::Yaml) => return (Kind::Yaml, None),
+            Some(DataKind::Xml) => return (Kind::Xml, None),
+            _ => {}
+        }
+        if super::docs::sniff(path, head) == Some(super::docs::DocKind::Html) {
+            return (Kind::Html, None);
+        }
+    }
     (kind, None)
+}
+
+/// A Windows Media file (ASF) with a sound stream and no video stream: a WMA.
+fn asf_sound_only(head: &[u8]) -> bool {
+    const ASF: [u8; 8] = [0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11];
+    const AUDIO: [u8; 16] = [0x40, 0x9E, 0x69, 0xF8, 0x4D, 0x5B, 0xCF, 0x11, 0xA8, 0xFD, 0x00, 0x80, 0x5F, 0x5C, 0x44, 0x2B];
+    const VIDEO: [u8; 16] = [0xC0, 0xEF, 0x19, 0xBC, 0x4D, 0x5B, 0xCF, 0x11, 0xA8, 0xFD, 0x00, 0x80, 0x5F, 0x5C, 0x44, 0x2B];
+    let has = |g: &[u8; 16]| head.windows(16).any(|w| w == g);
+    head.starts_with(&ASF) && has(&AUDIO) && !has(&VIDEO)
 }
 
 pub fn kind_of_bytes(head: &[u8], path: &Path) -> Kind {

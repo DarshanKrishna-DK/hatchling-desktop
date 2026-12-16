@@ -207,8 +207,15 @@ fn mp4_target(info: &Info, level: &str) -> Res<Target> {
 }
 
 fn convert(input: &Path, stem: &str, ext: &str, target: &Target, trim: Option<(f64, Option<f64>)>, ctx: &Ctx, label: &str) -> Res<std::path::PathBuf> {
+    convert_from(input, input, stem, ext, target, trim, ctx, label)
+}
+
+/// Convert `src`, naming and placing the result after `input` (they differ when `src` is a
+/// WAV made from an Ogg file).
+#[allow(clippy::too_many_arguments)]
+fn convert_from(src: &Path, input: &Path, stem: &str, ext: &str, target: &Target, trim: Option<(f64, Option<f64>)>, ctx: &Ctx, label: &str) -> Res<std::path::PathBuf> {
     let pending = Pending::file(&ctx.dir_for(input), stem, ext)?;
-    os::transcode(input, pending.path(), target, trim, ctx, 0.04, 0.98, label)?;
+    os::transcode(src, pending.path(), target, trim, ctx, 0.04, 0.98, label)?;
     if std::fs::metadata(pending.path()).map(|m| m.len()).unwrap_or(0) == 0 {
         return fail("I could not convert this file.");
     }
@@ -264,18 +271,26 @@ fn audio_target(format: &str) -> Res<(Target, &'static str)> {
 
 /// Take the sound out of a video, or save a sound file as another kind.
 pub fn to_audio(input: &Path, format: &str, ctx: &Ctx) -> Res<Outcome> {
-    let info = stored(input)?;
+    if !available() {
+        return fail("Working on video and sound is not available on this computer yet.");
+    }
+    let src = super::oggsound::readable(input, ctx)?;
+    let info = stored(src.path())?;
     if info.audio.is_none() {
         return fail(if info.video.is_some() { "This video has no sound." } else { "This file has no sound in it." });
     }
     let (target, ext) = audio_target(format)?;
     ctx.tick(0.02, "Getting ready")?;
-    let path = convert(input, &naming::stem(input), ext, &target, None, ctx, if info.video.is_some() { "Taking the sound out" } else { "Converting" })?;
+    let path = convert_from(src.path(), input, &naming::stem(input), ext, &target, None, ctx, if info.video.is_some() { "Taking the sound out" } else { "Converting" })?;
     Ok(Outcome { outputs: vec![path], note: Some(format!("{}, {}", ext.to_uppercase(), clock(info.duration))), ..Default::default() })
 }
 
 pub fn trim_audio(input: &Path, start: &str, end: &str, ctx: &Ctx) -> Res<Outcome> {
-    let info = stored(input)?;
+    if !available() {
+        return fail("Working on video and sound is not available on this computer yet.");
+    }
+    let src = super::oggsound::readable(input, ctx)?;
+    let info = stored(src.path())?;
     if info.audio.is_none() {
         return fail("This file has no sound in it.");
     }
@@ -289,7 +304,7 @@ pub fn trim_audio(input: &Path, start: &str, end: &str, ctx: &Ctx) -> Res<Outcom
         _ => "m4a",
     })?;
     ctx.tick(0.02, "Getting ready")?;
-    let path = convert(input, &format!("{}-trim", naming::stem(input)), ext, &target, Some((from, to)), ctx, "Trimming")?;
+    let path = convert_from(src.path(), input, &format!("{}-trim", naming::stem(input)), ext, &target, Some((from, to)), ctx, "Trimming")?;
     Ok(Outcome { outputs: vec![path], note: Some(format!("{} to {}", clock(from), clock(to.unwrap_or(info.duration)))), ..Default::default() })
 }
 

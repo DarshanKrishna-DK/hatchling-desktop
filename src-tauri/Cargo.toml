@@ -31,7 +31,7 @@ matrixmultiply = "0.3"
 
 # Feed me: file tools that run on this computer (see src/feed).
 lopdf = { version = "0.48", default-features = false }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff", "avif"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff", "avif", "ico"] }
 jpeg-encoder = "0.7"
 fast_image_resize = { version = "6", features = ["image"] }
 image-webp = "0.2"
@@ -64,6 +64,8 @@ tar = "0.4"
 flate2 = "1.1"
 serde_yaml_ng = "0.10"
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["util", "bzip2", "deflate"] }
+lewton = "0.10"
+opus-pure = "0.2"
 
 # Watch with me on Windows: media controls (playing or paused, title, app) and WASAPI loopback audio.
 # Feed me on Windows: OCR (Media_Ocr), drawing PDF pages (Data_Pdf), the Explorer selection
@@ -150,3 +152,7 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+
+# Tests only: make 7z files to open (the app itself only reads 7z).
+[dev-dependencies]
+sevenz-rust2 = { version = "0.28", default-features = false, features = ["util", "compress"] }
