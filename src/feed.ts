@@ -419,6 +419,8 @@ export function initFeed(host: FeedHost) {
     const k = Math.abs(cam.z || 4) / 260;
     const t = cam.clone().set(cam.x + dx * k, cam.y - dy * k, cam.z);
     s.setLookTarget(t);
+    // Straight to the mascot too: the stage passes it on only on its full rate frames.
+    (s.mascot as unknown as { lookAt?: (p: unknown) => void }).lookAt?.(t);
     host.bump(600);
   }
 

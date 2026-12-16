@@ -787,7 +787,12 @@ function onCursor(c: { x: number; y: number }) {
     // A point beside the camera: the head and eyes turn towards it as far as they go.
     const cam = s.camera.position;
     const k = Math.abs(cam.z || 4) / 260;
-    s.setLookTarget(cam.clone().set(cam.x + dx * k, cam.y - dy * k, cam.z));
+    const at = cam.clone().set(cam.x + dx * k, cam.y - dy * k, cam.z);
+    s.setLookTarget(at);
+    // The stage hands its look target to the mascot only on its own full rate frames. Here the
+    // frames are stepped by hand at a low rate, so give it to the mascot directly, or the head
+    // keeps looking where it looked the last time the stage ran at full speed.
+    (s.mascot as unknown as { lookAt?: (p: unknown) => void }).lookAt?.(at);
   }
   // Draw at a low, steady rate while it turns, then hold still again.
   followUntil = performance.now() + 1400;
