@@ -30,6 +30,12 @@ pub struct Config {
     pub wander: String,
     /// Where the user put the mascot (physical pixels). Strolls and trips end here.
     pub home: Option<(i32, i32)>,
+    /// The actions circle: the actions pinned around the mascot, in order (six at most).
+    pub circle: Vec<String>,
+    /// Put the most used pinned actions first.
+    pub circle_smart: bool,
+    /// How often each action was used. Counted here only; it never leaves this computer.
+    pub circle_uses: std::collections::BTreeMap<String, u32>,
     pub hook_enabled: bool,
     pub hook_port: u16,
     pub hook_token: String,
@@ -45,6 +51,11 @@ pub struct Config {
 /// Control (Ctrl) + Alt (Option) + H, the same keys on Windows and macOS.
 pub const DEFAULT_FEED_SHORTCUT: &str = "Ctrl+Alt+H";
 
+/// The actions pinned around the mascot until the user picks their own.
+pub const DEFAULT_CIRCLE: [&str; 6] = ["stay", "files", "paste", "lofi", "make", "dance"];
+/// Every action the circle knows, pinned or in the list behind the "..." button.
+pub const CIRCLE_ACTIONS: [&str; 18] = ["stay", "files", "folder", "paste", "lofi", "make", "workbench", "wave", "dance", "celebrate", "nap", "walk", "watch", "wander", "mascot", "settings", "hide", "corner"];
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -56,6 +67,9 @@ impl Default for Config {
             stay: false,
             wander: "sometimes".into(),
             home: None,
+            circle: DEFAULT_CIRCLE.iter().map(|s| s.to_string()).collect(),
+            circle_smart: false,
+            circle_uses: Default::default(),
             hook_enabled: true,
             hook_port: DEFAULT_HOOK_PORT,
             hook_token: String::new(),

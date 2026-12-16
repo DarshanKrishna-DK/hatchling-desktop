@@ -32,6 +32,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { currentMonitor, cursorPosition, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { initFeed } from "./feed";
+import { liftBadge } from "./badge";
 import { GUNDU_JSON } from "./gundu";
 import { getSettings, LOOPS, prefersReducedMotion, routeLinksToBrowser, type MascotEl, type Settings } from "./shared";
 import { createSfx, type SfxName } from "./sfx/sfx";
@@ -110,6 +111,9 @@ const LOW_FPS_ASLEEP = 5;
 const LOW_FPS_PROTEST = 24;
 /** Bobbing along to music. */
 const LOW_FPS_MUSIC = 24;
+/** Turning the head and body towards the cursor. */
+const LOW_FPS_FOLLOW = 20;
+let followUntil = 0;
 /** After a move, breathe at the low frame rate for this long, then hold still (0 fps). */
 const LOW_HOLD_AWAKE = 6000;
 const LOW_HOLD_ASLEEP = 4000;
@@ -124,6 +128,7 @@ function lowFps() {
   if (asleep) return LOW_FPS_ASLEEP;
   if (watchPhase === "protest") return LOW_FPS_PROTEST;
   if (lofi?.grooving()) return LOW_FPS_MUSIC;
+  if (performance.now() < followUntil) return LOW_FPS_FOLLOW;
   return LOW_FPS_AWAKE;
 }
 
@@ -151,6 +156,7 @@ function setMode(next: Mode) {
       const dt = Math.min(0.25, (now - last) / 1000);
       last = now;
       st.stop(); // the element restarts the loop on some visibility changes; keep it stepped by hand
+      easeBody(dt);
       st.mascot?.update(dt);
       st.renderFrame();
       lowTimer = window.setTimeout(tick, 1000 / lowFps());
@@ -250,6 +256,7 @@ function doMove(name: string, quiet = false) {
 
 function goToSleep() {
   if (asleep) return;
+  lookAhead();
   if (walking) walking.cancel();
   asleep = true;
   setState("sleep");
@@ -303,6 +310,7 @@ function turn(to: number, ms = 380, isCancelled: () => boolean = () => false) {
  */
 async function walkTo(targetX: number, opts: { targetY?: number; endFacing?: number; whoosh?: boolean } = {}): Promise<boolean> {
   walking?.cancel();
+  lookAhead();
   const [pos, mon] = await Promise.all([boxPos(), currentMonitor()]);
   const f = mon?.scaleFactor ?? 1;
   const travel = targetX - pos.x;
@@ -387,9 +395,9 @@ async function clearOfUser(left: number, right: number, top: number, bottom: num
 const free = () => !walking && !asleep && !hidden && !dragging && !feeding && watchPhase === "off";
 
 /** Walk back to where the user put the mascot, if it is somewhere else. */
-async function goHome() {
-  if (stay || !homeSpot || !free()) return;
-  if (!mayWalk()) return void setBoxPos(homeSpot.x, homeSpot.y).catch(() => {});
+async function goHome(asked = false) {
+  if ((stay && !asked) || !homeSpot || !free()) return;
+  if (calm || reduced) return void setBoxPos(homeSpot.x, homeSpot.y).catch(() => {});
   await walkTo(homeSpot.x, { targetY: homeSpot.y });
 }
 
@@ -399,7 +407,8 @@ async function goHome() {
  * for a minute and the cursor is not near its path; `asked` (the Walk action) skips that check.
  */
 async function walk(asked = false) {
-  if (stay || reduced || !free()) return;
+  // Stay here stops the mascot's own strolls; a walk the user asks for still goes out and back.
+  if ((stay && !asked) || reduced || !free()) return;
   if (!asked && (calm || wander === "never")) return;
   const [pos, mon] = await Promise.all([boxPos(), currentMonitor()]);
   const size = boxSize();
@@ -407,7 +416,7 @@ async function walk(asked = false) {
   const f = mon.scaleFactor;
   if (!homeSpot) setHome(pos);
   const home = homeSpot!;
-  if (Math.hypot(pos.x - home.x, pos.y - home.y) > 12 * f) return void goHome();
+  if (Math.hypot(pos.x - home.x, pos.y - home.y) > 12 * f) return void goHome(asked);
   const minX = mon.workArea.position.x;
   const maxX = mon.workArea.position.x + mon.workArea.size.width - size.width;
   let dir = Math.random() < 0.5 ? -1 : 1;
@@ -416,10 +425,10 @@ async function walk(asked = false) {
   const target = Math.round(Math.min(maxX, Math.max(minX, pos.x + dir * dist)));
   if (Math.abs(target - pos.x) < 30 * f) return;
   if (!asked && !(await clearOfUser(Math.min(pos.x, target), Math.max(pos.x, target) + size.width, pos.y, pos.y + size.height, f))) return;
-  if (stay || !free()) return;
+  if ((stay && !asked) || !free()) return;
   if (!(await walkTo(target, { whoosh: true }))) return; // picked up or fed on the way
   await wait(rand(900, 2200));
-  await goHome();
+  await goHome(asked);
 }
 
 // ---------- Watch with me ----------
@@ -466,7 +475,7 @@ function watchLoop() {
   window.clearTimeout(reactTimer);
   reacting = null;
   setState("watch");
-  el.removeAttribute("follow-pointer"); // eyes stay on the screen, not on the pointer
+  lookAhead(); // eyes stay on the screen, not on the pointer
   bump(900);
   glance();
 }
@@ -614,7 +623,6 @@ async function stopWatching() {
   watchPhase = "off";
   reacting = null;
   window.clearTimeout(reactTimer);
-  el.setAttribute("follow-pointer", "");
   const back = home;
   if (napping) {
     // Let it nap where it fell asleep; it goes back when it wakes, or to its seat if a video
@@ -701,7 +709,92 @@ function lifeTick() {
   else doMove("wave", true);
 }
 
-// ---------- Pointer: drag to move, click to celebrate ----------
+// ---------- Looking at the cursor, wherever it is on the screen ----------
+
+/** Past this far to the side (logical pixels) the body turns too, not just the head and eyes. */
+const BODY_TURN_FROM = 320;
+/** How far the body turns towards the cursor, at most (radians). */
+const BODY_TURN_MAX = 0.5;
+/** The cursor rested this long: face the user again. */
+const LOOK_REST_MS = 3500;
+let bodyTo = 0;
+let lookRestTimer = 0;
+/** Where the head points now (yaw, pitch, body), to tell a real change from a small one. */
+let aim = [0, 0, 0];
+/** The corner of the box on screen (physical pixels), kept so every cursor message need not ask. */
+let boxAt: { x: number; y: number } | null = null;
+
+const mayFollow = () => !asleep && !hidden && !feeding && !walking && !dragging && !reduced && watchPhase === "off";
+
+/** Ease the body towards where it should face. Runs with each low-rate frame. */
+function easeBody(dt: number) {
+  const root = stage()?.mascot?.root;
+  if (!root || walking || feeding || watchPhase !== "off") return;
+  const d = bodyTo - root.rotation.y;
+  if (Math.abs(d) < 0.002) return;
+  root.rotation.y += d * (1 - Math.exp(-dt * 5));
+}
+
+/** Let go of the cursor and face the user. */
+function lookAhead() {
+  window.clearTimeout(lookRestTimer);
+  bodyTo = 0;
+  aim = [0, 0, 0];
+  stage()?.setLookTarget?.(null);
+}
+
+/** The cursor moved to `c` (physical pixels, anywhere on the screen). */
+function onCursor(c: { x: number; y: number }) {
+  if (!mayFollow()) return;
+  const s = stage();
+  if (!s?.setLookTarget || !s.camera || !s.mascot) return;
+  if (!boxAt) return void boxPos().then((p) => (boxAt = p));
+  const size = boxSize();
+  // From the mascot's face to the cursor, in logical pixels.
+  let dx = (c.x - (boxAt.x + size.width / 2)) / dpr();
+  let dy = (c.y - (boxAt.y + size.height * 0.4)) / dpr();
+  const over = Math.abs(dx) < 70 && Math.abs(dy) < 90;
+  // Calm mode: a glance with the eyes, no turning.
+  if (calm) {
+    const far = Math.hypot(dx, dy) || 1;
+    const k = Math.min(1, 60 / far);
+    dx *= k;
+    dy *= k;
+  }
+  // Where the head would point. Far away it is as far round as it goes already, so the cursor
+  // moving about over there changes nothing and nothing is drawn.
+  const side = Math.abs(dx) - BODY_TURN_FROM;
+  const body = over || calm || side <= 0 ? 0 : Math.sign(dx) * BODY_TURN_MAX * Math.min(1, side / 600);
+  const yaw = over ? 0 : Math.max(-0.75, Math.min(0.75, Math.atan(dx / 260)));
+  const pitch = over ? 0 : Math.max(-0.5, Math.min(0.5, Math.atan2(-dy / 260, Math.hypot(dx / 260, 1))));
+  const change = Math.abs(yaw - aim[0]) + Math.abs(pitch - aim[1]) + Math.abs(body - aim[2]);
+  window.clearTimeout(lookRestTimer);
+  if (!over) {
+    lookRestTimer = window.setTimeout(() => {
+      if (!mayFollow()) return;
+      lookAhead();
+      followUntil = performance.now() + 1400;
+      breathe(1400);
+    }, LOOK_REST_MS);
+  }
+  if (change < 0.03) return;
+  aim = [yaw, pitch, body];
+  bodyTo = body;
+  if (over) {
+    // The pointer is on the mascot: it looks at you.
+    s.setLookTarget(null);
+  } else {
+    // A point beside the camera: the head and eyes turn towards it as far as they go.
+    const cam = s.camera.position;
+    const k = Math.abs(cam.z || 4) / 260;
+    s.setLookTarget(cam.clone().set(cam.x + dx * k, cam.y - dy * k, cam.z));
+  }
+  // Draw at a low, steady rate while it turns, then hold still again.
+  followUntil = performance.now() + 1400;
+  breathe(1400);
+}
+
+// ---------- Pointer: drag to move, click for the actions circle, hover for a wave ----------
 
 let down: { x: number; y: number } | null = null;
 let dragging = false;
@@ -715,14 +808,15 @@ el.addEventListener("pointerdown", (ev) => {
 });
 
 window.addEventListener("pointermove", (e) => {
-  bump(1500); // eyes follow the pointer while it is over the mascot
   if (!down) return;
   if (Math.hypot(e.screenX - down.x, e.screenY - down.y) > 4) {
     down = null;
     dragging = true;
     walking?.cancel();
+    lookAhead();
     void win.startDragging().finally(async () => {
       dragging = false;
+      boxAt = null;
       // Dropped somewhere new while watching: that is the new seat.
       if (watchPhase === "watching" && seat) {
         const p = await boxPos();
@@ -733,13 +827,35 @@ window.addEventListener("pointermove", (e) => {
 });
 
 window.addEventListener("pointerup", () => {
+  // A press and release without moving is a click: it opens the actions circle.
   if (down && !dragging && !feeding) {
-    if (watchPhase === "protest") doMove("angry", true);
-    else if (watchPhase === "watching") doMove("shy", true);
-    else if (asleep) wake();
-    else doMove("celebrate");
+    if (asleep) {
+      asleep = false;
+      setState("idle");
+    }
+    walking?.cancel();
+    void invoke("feed_circle").catch(() => {});
   }
   down = null;
+});
+
+/** When the pointer last left the mascot, and whether this visit has had its wave. */
+let leftAt = -Infinity;
+let greeted = false;
+
+el.addEventListener("pointerenter", (ev) => {
+  const e = ev as PointerEvent;
+  // One wave for each visit, and not again until the pointer has been away for a moment.
+  if (greeted || performance.now() - leftAt < 1500) return;
+  if (e.buttons !== 0 || dragging || feeding || hidden || reduced || walking || watchPhase !== "off") return;
+  greeted = true;
+  // A sleeping mascot wakes up and waves.
+  asleep = false;
+  doMove("wave", calm);
+});
+el.addEventListener("pointerleave", () => {
+  if (greeted) leftAt = performance.now();
+  greeted = false;
 });
 
 // Right click: the mini player.
@@ -774,7 +890,6 @@ const ZOOM = 1.3;
 // ---------- The badge sits right under the feet ----------
 
 /** The room to leave between the lowest point of the mascot and the top of the badge, in CSS px. */
-const BADGE_GAP = 4;
 let badgeTimer = 0;
 
 /**
@@ -783,53 +898,18 @@ let badgeTimer = 0;
  * for every shape and size. The soft shadow on the ground is left out of the measurement.
  */
 function placeBadge() {
-  const root = el.shadowRoot;
-  const canvas = root?.querySelector("canvas");
-  const badge = root?.querySelector<HTMLElement>(".badge");
-  const st = stage();
-  if (!canvas || !badge || !st || !canvas.width || !canvas.height) return;
   // Only when it stands still on both feet; a jump or a walk would give a wrong answer.
-  if (el.state !== "idle" || walking || feeding || asleep) {
+  // The fan squashes, lifts and leans the mascot's picture: wait until none of that is running.
+  const moving = document.getAnimations().some((an) => {
+    const target = (an.effect as KeyframeEffect | null)?.target;
+    return an.playState === "running" && !!target && (target === el || target.contains(el));
+  });
+  if (el.state !== "idle" || walking || feeding || asleep || moving) {
     window.clearTimeout(badgeTimer);
     badgeTimer = window.setTimeout(placeBadge, 2500);
     return;
   }
-  const shadow = (st as { shadow?: { visible: boolean } }).shadow;
-  const shown = shadow?.visible;
-  let lowest = -1;
-  try {
-    if (shadow) shadow.visible = false;
-    st.renderFrame();
-    // Read the picture back in the same breath as it was drawn.
-    const copy = document.createElement("canvas");
-    copy.width = canvas.width;
-    copy.height = canvas.height;
-    const ctx = copy.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return;
-    ctx.drawImage(canvas, 0, 0);
-    const data = ctx.getImageData(0, 0, copy.width, copy.height).data;
-    rows: for (let y = copy.height - 1; y >= 0; y--) {
-      for (let x = 0; x < copy.width; x++) {
-        if (data[(y * copy.width + x) * 4 + 3] > 96) {
-          lowest = y;
-          break rows;
-        }
-      }
-    }
-  } catch {
-    lowest = -1;
-  } finally {
-    if (shadow && shown !== undefined) shadow.visible = shown;
-    st.renderFrame();
-  }
-  if (lowest < 0) return;
-  const box = canvas.getBoundingClientRect();
-  const feet = box.top + ((lowest + 1) / canvas.height) * box.height;
-  const lifted = parseFloat(el.style.getPropertyValue("--badge-lift")) || 16;
-  // Where the badge would be with no lift at all.
-  const top = badge.getBoundingClientRect().top + lifted;
-  const lift = Math.max(0, Math.min(90, Math.round((top - feet - BADGE_GAP) * 2) / 2));
-  el.style.setProperty("--badge-lift", `${lift}px`);
+  liftBadge(el);
 }
 
 function placeBadgeSoon() {
@@ -918,8 +998,26 @@ const feed = initFeed({
   boxPos,
   setBoxPos,
   setOffset,
+  circle: () => ({
+    pinned: settings?.circle ?? [],
+    smart: settings?.circleSmart ?? false,
+    uses: settings?.circleUses ?? {},
+    stay,
+    wander,
+    watch: settings?.watch ?? false,
+    music: lofi?.state().status === "playing",
+  }),
+  act(id) {
+    if (id === "stay") void invoke("set_stay", { on: !stay }).catch(() => {});
+    else if (id === "watch") void invoke("set_watch", { enabled: !settings?.watch }).catch(() => {});
+    else if (id === "lofi") lofi?.command({ type: "toggle" });
+    else if (id === "nap") goToSleep();
+    else if (id === "walk") void walk(true);
+    else doMove(id);
+  },
   begin() {
     feeding = true;
+    lookAhead();
     walking?.cancel();
     asleep = false;
     reacting = null;
@@ -960,6 +1058,7 @@ async function main() {
     showMascot(e.payload.mascotId);
   });
   await listen<string>("pet:move", (e) => doMove(e.payload));
+  await listen<{ x: number; y: number }>("pet:cursor", (e) => onCursor(e.payload));
   await listen<WatchMsg>("pet:watch", (e) => onWatch(e.payload));
   await listen<boolean>("pet:visibility", (e) => {
     hidden = !e.payload;
@@ -983,6 +1082,7 @@ async function main() {
   // The user dragged the mascot somewhere: that spot is home from now on.
   let homeTimer = 0;
   await win.onMoved(() => {
+    boxAt = null;
     if (walking || feeding || watchPhase !== "off" || performance.now() < selfMoveUntil) return;
     window.clearTimeout(homeTimer);
     homeTimer = window.setTimeout(() => {

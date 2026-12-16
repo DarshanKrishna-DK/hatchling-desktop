@@ -236,6 +236,48 @@ pub fn clipboard_files() -> Vec<PathBuf> {
     }
 }
 
+/// The text on the clipboard, if there is any.
+pub fn paste_text() -> Option<String> {
+    if cfg!(test) {
+        return None;
+    }
+    arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok()
+}
+
+/// Put a picture on the clipboard. (Not in tests: they never touch the user's clipboard.)
+pub fn copy_image(img: &image::RgbaImage) -> bool {
+    if cfg!(test) {
+        return false;
+    }
+    let data = arboard::ImageData { width: img.width() as usize, height: img.height() as usize, bytes: std::borrow::Cow::Borrowed(img.as_raw()) };
+    arboard::Clipboard::new().and_then(|mut c| c.set_image(data)).is_ok()
+}
+
+/// Where the cursor is (physical pixels) and the colour of the one dot of the screen under it.
+pub fn cursor_dot() -> Option<((i32, i32), [u8; 3])> {
+    #[cfg(windows)]
+    // SAFETY: plain calls; the screen handle is given back before returning.
+    unsafe {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut p = POINT::default();
+        GetCursorPos(&mut p).ok()?;
+        let dc = GetDC(None);
+        if dc.is_invalid() {
+            return None;
+        }
+        let c = GetPixel(dc, p.x, p.y).0;
+        ReleaseDC(None, dc);
+        if c == 0xFFFF_FFFF {
+            return None;
+        }
+        Some(((p.x, p.y), [(c & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, ((c >> 16) & 0xFF) as u8]))
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 pub fn copy_text(text: &str) -> bool {
     arboard::Clipboard::new().and_then(|mut c| c.set_text(text.to_string())).is_ok()
 }

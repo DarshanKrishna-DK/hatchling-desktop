@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hatchling workbench</title>
+    <script type="module" src="/src/workbench.ts"></script>
+  </head>
+  <body>
+    <div class="bench" id="bench">
+      <nav class="tools" id="tools" role="tablist" aria-label="Tools"></nav>
+      <section class="work">
+        <div class="stage" id="stage"></div>
+        <aside class="panel" id="panel" aria-label="Options"></aside>
+      </section>
+      <footer class="foot">
+        <p class="say" id="say" role="status" aria-live="polite"></p>
+        <div class="result" id="result" hidden>
+          <button type="button" class="btn small" id="reveal">Show in folder</button>
+          <button type="button" class="btn small" id="open">Open</button>
+        </div>
+        <button type="button" class="btn primary" id="save">Save</button>
+      </footer>
+    </div>
+  </body>
+</html>

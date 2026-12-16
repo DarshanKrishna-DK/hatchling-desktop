@@ -23,6 +23,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { currentMonitor, cursorPosition, type Window as TauriWindow } from "@tauri-apps/api/window";
 import { icon } from "./feed-icons";
+import { CIRCLE_ACTIONS } from "./circle";
 import type { SfxName } from "./sfx/sfx";
 import type { MascotEl, StageLike } from "./shared";
 
@@ -101,11 +102,30 @@ export interface FeedHost {
   setBoxPos(x: number, y: number): Promise<void>;
   /** Where the box sits inside the window, in logical pixels. */
   setOffset(x: number, y: number): void;
+  /** What the actions circle shows: the pinned actions and the state of the switches. */
+  circle(): CircleState;
+  /** One of the mascot's own actions from the circle: wave, dance, nap, stay, lofi and so on. */
+  act(id: string): void;
   /** A feed starts: the mascot's own life waits. */
   begin(): void;
   /** The feed is over. */
   end(): void;
 }
+
+export interface CircleState {
+  /** The pinned actions, in order (six at most). */
+  pinned: string[];
+  /** Put the most used pinned actions first. */
+  smart: boolean;
+  uses: Record<string, number>;
+  stay: boolean;
+  wander: "never" | "sometimes" | "often";
+  watch: boolean;
+  /** Lofi music is playing. */
+  music: boolean;
+}
+
+const WANDER_NAMES = { never: "Never", sometimes: "Now and then", often: "Often" } as const;
 
 type Phase = "idle" | "eating" | "ring" | "working" | "card" | "note";
 
@@ -119,6 +139,8 @@ interface RingItem {
   row?: boolean;
   primary?: boolean;
   quiet?: boolean;
+  /** A switch that is on. */
+  on?: boolean;
   /** What the line under the mascot says for this one, if not its label and hint. */
   caption?: [string, string];
   /** A fixed place in the fan, in degrees from straight up (negative is left). */
@@ -237,6 +259,7 @@ const DOING: Record<string, string> = {
   "make.qr": "Drawing",
   "make.password": "Rolling dice",
   "make.gradient": "Mixing",
+  "make.colour": "Point at a colour and hold still",
   "any.copy_path": "Copying",
 };
 
@@ -644,9 +667,12 @@ export function initFeed(host: FeedHost) {
    * The shortcut was pressed with no files selected (or the app was started again): come over,
    * wave, and offer the everyday things. `copied` is how many files are on the clipboard.
    */
-  async function call(copied: number) {
+  async function call(copied: number, here = false) {
     if (host.flags().hidden) return;
     if (phase === "working" || phase === "eating") return void refuse();
+    // A click on the mascot while its circle is open closes it again.
+    if (here && phase === "ring" && !paths.length) return void finish();
+    if (here && phase !== "idle") return;
     const mine = ++session;
     clearRing(true);
     closeCard(true);
@@ -663,32 +689,138 @@ export function initFeed(host: FeedHost) {
     phase = "eating"; // busy while it comes over
     await setStage("full");
     if (mine !== session) return;
-    await hopToCursor();
+    // Called with the shortcut it comes over to the cursor; clicked, it stays where it stands.
+    if (!here) await hopToCursor();
     if (mine !== session) return;
     await makeRoom(ringNeed());
     if (mine !== session) return;
     place();
     face("happy");
-    host.play("wave");
-    host.sound("boop", 0.3);
-    host.bump(1600);
-    await wait(reduced() ? 0 : 520);
-    if (mine !== session) return;
-    const ask = (what: string, stay = false) => () => {
-      // Feeding takes over from the fan by itself; everything else sends the mascot home first.
-      if (!stay) void finish();
+    if (here) {
+      host.sound("boop", 0.25);
+      host.bump(900);
+    } else {
+      host.play("wave");
+      host.sound("boop", 0.3);
+      host.bump(1600);
+      await wait(reduced() ? 0 : 520);
+      if (mine !== session) return;
+    }
+    openCircle(copied, here ? "What shall we do?" : "You called?");
+  }
+
+  // ---------- The actions circle ----------
+
+  /** Where Back from the first question of an action goes, when it is not the fan of a feed. */
+  let homeFan: (() => void) | null = null;
+  let made: Action[] | null = null;
+
+  /** Every action the circle knows, as it stands right now. */
+  function circleItems(copied: number, reopen: () => void): Record<string, RingItem> {
+    const c = host.circle();
+    const counted = (id: string, run: () => void) => () => {
+      // Counted on this computer only, for "Put my most used actions first".
+      void invoke("count_action", { id }).catch(() => {});
+      run();
+    };
+    // Feeding takes over from the fan by itself; everything else sends the mascot home first.
+    const ask = (what: string, keep = false) => () => {
+      if (!keep) void finish();
       void invoke("feed_call_action", { action: what }).catch(() => {});
     };
-    const list: RingItem[] = [
-      { label: "Pick files", hint: "Pick files to feed me", icon: "file", primary: true, run: ask("files") },
-      { label: "Pick folder", hint: "Pick a folder to feed me", icon: "folder", run: ask("folder") },
-    ];
-    if (copied > 0) list.push({ label: "Paste", hint: copied === 1 ? "Feed me the file you copied" : `Feed me the ${copied} files you copied`, icon: "copy", run: ask("clipboard", true) });
-    list.push(
-      { label: "Settings", hint: "Change your mascot and how it works", icon: "settings", run: ask("settings") },
-      { label: "Hide", hint: "Go away for an hour", icon: "hide", quiet: true, run: ask("hide") },
-    );
-    showRing(list, "You called?", giveBack);
+    // The mascot's own moves wait until the fan is put away.
+    const act = (id: string) => () => void finish().then(() => host.act(id));
+    const nothingCopied = () => {
+      host.sound("error", 0.25);
+      setCaption("Paste", "Nothing to paste", "Copy a file first, then ask me again");
+    };
+    const all: Record<string, RingItem> = {
+      stay: { label: "Stay here", hint: c.stay ? "On. I stay where you put me" : "Off. I may take a short stroll and come back", icon: "pin", on: c.stay, run: act("stay") },
+      files: { label: "Pick files", hint: "Pick files to feed me", icon: "file", run: ask("files") },
+      folder: { label: "Pick folder", hint: "Pick a folder to feed me", icon: "folder", run: ask("folder") },
+      paste: { label: "Paste", hint: copied === 0 ? "Copy a file first, then I can eat it" : copied === 1 ? "Feed me the file you copied" : `Feed me the ${copied} files you copied`, icon: "copy", run: copied > 0 ? ask("clipboard", true) : nothingCopied },
+      lofi: c.music ? { label: "Pause", hint: "Pause the music", icon: "pause", on: true, run: act("lofi") } : { label: "Play lofi", hint: "Soft music while you work", icon: "music", run: act("lofi") },
+      make: { label: "Make", hint: "A QR code, a password, a colour, a gradient", icon: "make", run: () => void openMake(reopen) },
+      workbench: { label: "Workbench", hint: "Sign a PDF, frame a screenshot, edit a photo", icon: "bench", run: () => void openBench("frame") },
+      wave: { label: "Wave", hint: "Say hello", icon: "wave", run: act("wave") },
+      dance: { label: "Dance", hint: "A little dance", icon: "dance", run: act("dance") },
+      celebrate: { label: "Celebrate", hint: "Something went well", icon: "party", run: act("celebrate") },
+      nap: { label: "Nap", hint: "Sleep until you come back", icon: "moon", run: act("nap") },
+      walk: { label: "Walk", hint: "A few steps out and back again", icon: "walk", run: act("walk") },
+      watch: { label: "Watch with me", hint: c.watch ? "On. I react to what you watch" : "Off. Turn it on and I watch along", icon: "watch", on: c.watch, run: act("watch") },
+      wander: { label: "Wander", hint: `${WANDER_NAMES[c.wander]}. How often I stroll by myself`, icon: "compass", run: () => openWander(reopen) },
+      mascot: { label: "Change mascot", hint: "Pick another mascot in Settings", icon: "mascot", run: ask("settings") },
+      settings: { label: "Settings", hint: "Change your mascot and how it works", icon: "settings", run: ask("settings") },
+      corner: { label: "Go to the corner", hint: "Back to the corner of the screen", icon: "corner", run: ask("corner") },
+      hide: { label: "Hide", hint: "Go away for an hour", icon: "hide", quiet: true, run: ask("hide") },
+    };
+    for (const id of Object.keys(all)) all[id].run = counted(id, all[id].run);
+    return all;
+  }
+
+  /** The circle: the pinned actions around the mascot, and "..." for everything else. */
+  function openCircle(copied: number, top: string) {
+    const c = host.circle();
+    const reopen = () => openCircle(copied, top);
+    const all = circleItems(copied, reopen);
+    let pinned = c.pinned.filter((id) => all[id]).slice(0, 6);
+    // Most used first, when asked for. Equal counts keep the order that was chosen.
+    if (c.smart) pinned = pinned.map((id, i) => ({ id, i })).sort((a, b) => (c.uses[b.id] ?? 0) - (c.uses[a.id] ?? 0) || a.i - b.i).map((p) => p.id);
+    const rest = CIRCLE_ACTIONS.filter((id) => !pinned.includes(id));
+    const list: RingItem[] = pinned.map((id) => all[id]);
+    if (rest.length) list.push({ label: "More", hint: "Everything else I can do", icon: "more", quiet: true, run: () => openRest(rest.map((id) => all[id]), top, reopen) });
+    homeFan = reopen;
+    showRing(list, top, giveBack);
+  }
+
+  /** The list behind "...": every action that is not pinned, by name. */
+  function openRest(rest: RingItem[], top: string, back: () => void) {
+    const state = (i: RingItem) => (i.on === undefined ? i.label : `${i.label}: ${i.on ? "on" : "off"}`);
+    const list: RingItem[] = rest.map((i) => ({ ...i, label: state(i), row: true, quiet: false, caption: [i.label, i.hint] }));
+    list.push({ label: "Back", hint: "Back to the circle", icon: "back", quiet: true, at: -78, run: back });
+    const mine = session;
+    void makeRoom({ ...ringNeed(), t: -(150 + Math.min(rest.length, 9) * 34) }).then(() => {
+      if (mine !== session) return;
+      place();
+      showRing(list, top, back);
+    });
+  }
+
+  /** How often the mascot strolls by itself. */
+  function openWander(back: () => void) {
+    const now = host.circle().wander;
+    const list: RingItem[] = (["never", "sometimes", "often"] as const).map((level) => ({
+      label: WANDER_NAMES[level],
+      hint: "Wander",
+      pill: true,
+      primary: level === now,
+      caption: ["Wander", level === "never" ? "I stay where you put me" : level === "sometimes" ? "A short stroll now and then, and back" : "A short stroll more often, and back"],
+      run: () => {
+        void invoke("set_wander", { level }).catch(() => {});
+        void finish();
+      },
+    }));
+    list.push({ label: "Back", hint: "Back to the circle", icon: "back", quiet: true, run: back });
+    showRing(list, "Wander", back, ["never", "sometimes", "often"].indexOf(now));
+  }
+
+  /** Make: small things made from a few words, with no file fed. */
+  async function openMake(back: () => void) {
+    const mine = session;
+    made ??= await invoke<Action[]>("feed_make_actions").catch(() => null);
+    if (mine !== session || !made) return;
+    const reopen = () => void openMake(back);
+    const list: RingItem[] = made.map((a) => ({
+      label: a.label,
+      hint: a.hint,
+      icon: a.icon,
+      run: () => {
+        homeFan = reopen;
+        pick(a, 0, {});
+      },
+    }));
+    list.push({ label: "Back", hint: "Back to the circle", icon: "back", quiet: true, run: back });
+    showRing(list, "Make", back);
   }
 
   /** It is still busy with the last thing. */
@@ -918,7 +1050,8 @@ export function initFeed(host: FeedHost) {
       const slot = h("div", "feed-slot");
       slot.dataset.x = s.x.toFixed(1);
       slot.dataset.y = s.y.toFixed(1);
-      const b = h("button", `feed-item${item.pill ? " pill" : ""}${item.primary ? " primary" : ""}${item.quiet ? " quiet" : ""}`);
+      const b = h("button", `feed-item${item.pill ? " pill" : ""}${item.primary ? " primary" : ""}${item.quiet ? " quiet" : ""}${item.on ? " on" : ""}`);
+      if (item.on !== undefined) b.setAttribute("aria-pressed", String(item.on));
       b.type = "button";
       b.setAttribute("role", "menuitem");
       b.setAttribute("aria-label", `${item.label}. ${item.hint}`);
@@ -1036,18 +1169,19 @@ export function initFeed(host: FeedHost) {
     const pages = pagesOf(info.actions);
     const p = Math.max(0, Math.min(page, pages.length - 1));
     mainPage = p;
-    const asItem = (a: Action): RingItem => ({ label: a.label, hint: a.hint, icon: a.icon, primary: a.primary, run: () => (a.id.startsWith("wb.") ? void openBench(a) : pick(a, 0, {})) });
+    const asItem = (a: Action): RingItem => ({ label: a.label, hint: a.hint, icon: a.icon, primary: a.primary, run: () => (a.id.startsWith("wb.") ? void openBench(a.id.slice(3)) : pick(a, 0, {})) });
     const list: RingItem[] = pages[p].map(asItem);
     if (p < pages.length - 1) list.push({ label: "More", hint: "See the other things I can do", icon: "more", quiet: true, run: () => openMain(p + 1) });
     if (p > 0) list.push({ label: "Back", hint: "Back to the ones before", icon: "back", quiet: true, run: () => openMain(p - 1) });
+    homeFan = null;
     showRing(list, info.summary, p > 0 ? () => openMain(p - 1) : giveBack);
   }
 
   /** Some things need more room than a fan: they open in the workbench window, with this file. */
-  async function openBench(action: Action) {
+  async function openBench(tool: string) {
     const mine = session;
     try {
-      await invoke("workbench_open", { tool: action.id.slice(3), path: paths[0] ?? null });
+      await invoke("workbench_open", { tool, path: paths[0] ?? null });
     } catch (e) {
       clearRing();
       return void cough(typeof e === "string" ? e : "I could not open the workbench.", mine);
@@ -1060,7 +1194,7 @@ export function initFeed(host: FeedHost) {
   function pick(action: Action, step: number, answers: Record<string, string>) {
     const opt = action.options?.[step];
     if (!opt) return void run(action, answers);
-    const back = () => (step === 0 ? openMain(mainPage) : pick(action, step - 1, answers));
+    const back = () => (step === 0 ? (homeFan ? homeFan() : openMain(mainPage)) : pick(action, step - 1, answers));
     const next = (value: string) => pick(action, step + 1, { ...answers, [opt.id]: value });
     const backItem: RingItem = { label: "Back", hint: "Pick something else", icon: "back", quiet: true, run: back };
     if (opt.kind === "choice" && opt.list) {
@@ -1634,8 +1768,9 @@ export function initFeed(host: FeedHost) {
         squash([[1, 1], [1.08, 0.9, 0.35], [0.96, 1.05, 0.7], [1, 1]], 300);
       }
       if (mine !== session) return;
-      // The file comes back out and tumbles away.
+      // The file comes back out and tumbles away (when there was one).
       const c = chip(tagOf(paths[0] ?? ""), Math.max(0, paths.length - 1));
+      if (!paths.length) c.remove();
       c.style.left = `${m.x}px`;
       c.style.top = `${m.y}px`;
       const side = Math.random() < 0.5 ? -1 : 1;
@@ -1836,7 +1971,7 @@ export function initFeed(host: FeedHost) {
       if (!screenDrag && !overMascot) endNotice();
     });
     await listen<{ paths: string[]; source: Source }>("feed:files", (e) => void feed(e.payload.paths, e.payload.source));
-    await listen<{ clipboard: number }>("feed:call", (e) => void call(e.payload.clipboard));
+    await listen<{ clipboard: number; here?: boolean }>("feed:call", (e) => void call(e.payload.clipboard, e.payload.here === true));
     await listen<string>("feed:nothing", (e) => {
       if (phase !== "idle" || host.flags().hidden) return;
       // The shortcut found nothing to eat: say so, briefly.

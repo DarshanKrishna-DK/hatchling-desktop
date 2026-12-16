@@ -47,6 +47,63 @@
         <p class="note">Mascots on the Free plan show the Hatchling mark and badge, just as they do on the web. <button type="button" class="link" data-href="https://get-hatchling.com/pricing">See plans</button></p>
       </section>
 
+      <section class="card" id="circle-card" aria-labelledby="circle-title">
+        <div class="card-head">
+          <h2 id="circle-title">Actions circle</h2>
+          <p class="pill"><span class="pill-label">Click your mascot</span></p>
+        </div>
+        <p class="body">Click your mascot, or press its shortcut, and its actions open around it. Keep up to 6 close by. Everything else waits behind the dots.</p>
+
+        <div class="field">
+          <span class="label" id="circle-pinned-label">Around your mascot</span>
+          <ol class="circle-list" id="circle-pinned" aria-labelledby="circle-pinned-label"></ol>
+          <p class="note tight" id="circle-help">Drag to change the order, or use the up and down arrow keys. Delete takes one off.</p>
+        </div>
+
+        <div class="field">
+          <span class="label" id="circle-more-label">Add an action</span>
+          <div class="chips" id="circle-more" role="group" aria-labelledby="circle-more-label"></div>
+          <p class="status one" id="circle-status" role="status"></p>
+        </div>
+
+        <div class="switch-row">
+          <div class="switch-copy">
+            <span class="switch-label" id="circle-smart-label">Put my most used actions first</span>
+            <span class="switch-hint" id="circle-smart-hint">Counted on this computer only. The count is never sent anywhere.</span>
+          </div>
+          <button type="button" class="switch" id="circle-smart" role="switch" aria-checked="false" aria-labelledby="circle-smart-label" aria-describedby="circle-smart-hint">
+            <span class="knob" aria-hidden="true"></span>
+          </button>
+        </div>
+      </section>
+
+      <section class="card" id="place-card" aria-labelledby="place-title">
+        <div class="card-head">
+          <h2 id="place-title">Where it stays</h2>
+        </div>
+        <p class="body">Drag your mascot anywhere. That spot is its home, and it always comes back to it.</p>
+
+        <div class="switch-row">
+          <div class="switch-copy">
+            <span class="switch-label" id="stay-label">Stay here</span>
+            <span class="switch-hint" id="stay-hint">Your mascot does not walk at all. It still looks around, winks and waves.</span>
+          </div>
+          <button type="button" class="switch" id="stay-toggle" role="switch" aria-checked="false" aria-labelledby="stay-label" aria-describedby="stay-hint">
+            <span class="knob" aria-hidden="true"></span>
+          </button>
+        </div>
+
+        <div class="field">
+          <span class="label" id="wander-label">Wander</span>
+          <div class="seg three" role="radiogroup" aria-labelledby="wander-label">
+            <button type="button" class="seg-item" data-wander="never" role="radio" aria-checked="false">Never</button>
+            <button type="button" class="seg-item" data-wander="sometimes" role="radio" aria-checked="true">Now and then</button>
+            <button type="button" class="seg-item" data-wander="often" role="radio" aria-checked="false">Often</button>
+          </div>
+          <p class="note tight">A stroll is a few steps out and back home. It only happens when you have been away from the keyboard and mouse for a minute, and never near your cursor.</p>
+        </div>
+      </section>
+
       <section class="card feed" id="feed-card" aria-labelledby="feed-title">
         <div class="card-head">
           <h2 id="feed-title">Feed me</h2>

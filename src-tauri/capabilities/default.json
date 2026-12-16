@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The mascot window, the settings window and the lofi mini player. App commands (get_settings, set_mascot, open_link, new_hook_token, play_move, set_watch, get_watch_status, open_privacy_settings, the feed_ commands, lofi_player, lofi_place, lofi_pick_save_path, lofi_write_wav, media_watch, media_control) are checked in Rust.",
-  "windows": ["main", "settings", "lofi"],
+  "description": "The mascot window, the settings window, the lofi mini player and the workbench. App commands (get_settings, set_mascot, open_link, new_hook_token, play_move, set_watch, get_watch_status, open_privacy_settings, the feed_ commands, workbench_open and the bench_ commands, lofi_player, lofi_place, lofi_pick_save_path, lofi_write_wav, media_watch, media_control) are checked in Rust.",
+  "windows": ["main", "settings", "lofi", "workbench"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

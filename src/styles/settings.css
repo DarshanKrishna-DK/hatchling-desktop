@@ -762,3 +762,99 @@ kbd {
     transition: none !important;
   }
 }
+
+/* ---------- Actions circle ---------- */
+.seg.three {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+.circle-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 4px;
+  display: grid;
+  gap: 4px;
+  background: var(--paper);
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  counter-reset: slot;
+}
+.circle-item {
+  counter-increment: slot;
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 6px 0 10px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: 500 13px/1 var(--font-sans);
+  color: var(--ink);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition:
+    transform 240ms var(--ease),
+    box-shadow 240ms var(--ease),
+    border-color 240ms var(--ease);
+}
+.circle-item:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 2px;
+}
+.circle-item.dragging {
+  cursor: grabbing;
+  position: relative;
+  z-index: 2;
+  border-color: var(--ink);
+  box-shadow: 0 12px 26px -14px rgb(17 17 16 / 0.5);
+  /* It follows the pointer at once; only its neighbours ease out of the way. */
+  transition:
+    box-shadow 240ms var(--ease),
+    border-color 240ms var(--ease);
+}
+.circle-grip {
+  width: 10px;
+  height: 14px;
+  opacity: 0.45;
+  background: radial-gradient(circle, var(--ink) 1.2px, transparent 1.6px) 0 0 / 5px 5px;
+}
+.circle-name::before {
+  content: counter(slot) ". ";
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.circle-off {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--faint);
+  font: 400 17px/1 var(--font-sans);
+  cursor: pointer;
+  transition:
+    background-color 200ms var(--ease),
+    color 200ms var(--ease);
+}
+.circle-off:hover {
+  background: var(--coral-tint);
+  color: var(--coral-deep);
+}
+.circle-off:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 1px;
+}
+.circle-empty {
+  padding: 10px;
+  font: 400 13px/1.4 var(--font-sans);
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .circle-item {
+    transition: none;
+  }
+}

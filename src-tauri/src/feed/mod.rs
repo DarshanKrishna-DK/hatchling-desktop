@@ -17,6 +17,7 @@ pub mod hash;
 pub mod images;
 pub mod info;
 pub mod jobs;
+pub mod make;
 pub mod markdown;
 pub mod media;
 pub mod meta;
@@ -552,7 +553,40 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
 // ---------- Run ----------
 
 /// Do one action. Inputs are never changed.
+/// Things made from a few words, with no file fed: the Make page of the actions circle.
+pub fn make_actions() -> Vec<Action> {
+    vec![
+        action("make.qr", "QR code", "A QR code of a link or some text", "qr", vec![OptSpec::Text { id: "text", label: "Link or text", placeholder: "https://", hint: "Leave it empty to use what you copied", secret: false, optional: true }]),
+        action(
+            "make.password",
+            "Password",
+            "A strong password, copied and kept nowhere",
+            "key",
+            vec![choice("length", "How long", "20", &[("12", "12"), ("16", "16"), ("20", "20"), ("32", "32")]), choice("kind", "Made of", "all", &[("all", "All signs"), ("plain", "No signs"), ("pin", "Numbers")])],
+        ),
+        action("make.colour", "Colour pick", "Point at a colour on the screen and hold still", "pipette", vec![]),
+        action(
+            "make.gradient",
+            "Gradient",
+            "A gradient picture, and the CSS for it",
+            "gradient",
+            vec![
+                OptSpec::Text { id: "colours", label: "Two colours", placeholder: "#ff5a3c #ffcc4d", hint: "Two hex codes, or leave it empty and I pick", secret: false, optional: true },
+                choice("size", "Shape", "wide", &[("wide", "Wide"), ("square", "Square"), ("tall", "Tall")]),
+                choice("angle", "Runs", "135", &[("135", "Slanted"), ("90", "Across"), ("180", "Down")]),
+            ],
+        ),
+    ]
+}
+
 pub fn run(action: &str, inputs: &[PathBuf], options: &Value, ctx: &Ctx) -> Res<Outcome> {
+    match action {
+        "make.qr" => return make::qr(opt(options, "text", ""), ctx),
+        "make.password" => return make::password(opt(options, "length", "20"), opt(options, "kind", "all"), ctx),
+        "make.colour" => return make::pick_colour(ctx),
+        "make.gradient" => return make::gradient(opt(options, "colours", ""), opt(options, "angle", "135"), opt(options, "size", "wide"), ctx),
+        _ => {}
+    }
     if inputs.is_empty() {
         return fail("There is nothing to work on.");
     }

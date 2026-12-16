@@ -10,6 +10,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { findMascotId, GUNDU_JSON } from "./gundu";
 import { governPreview } from "./preview-governor";
 import { initLofiSettings } from "./lofi/settings-section";
+import { CIRCLE_ACTIONS, CIRCLE_NAMES } from "./circle";
 import { getSettings, routeLinksToBrowser, type MascotEl, type Settings, type WatchStatus } from "./shared";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -319,6 +320,8 @@ feedKeysChange.addEventListener("click", () => {
   recording = !recording;
   feedMessage = null;
   renderFeed();
+  // Not while a row is being dragged: the list would be drawn again under the pointer.
+  if (!document.querySelector(".circle-item.dragging")) renderCircle();
 });
 $("feed-keys-reset").addEventListener("click", async () => {
   feedMessage = null;
@@ -415,6 +418,161 @@ document.querySelectorAll<HTMLButtonElement>("[data-href]").forEach((b) =>
   b.addEventListener("click", () => void invoke("open_link", { url: b.dataset.href }).catch(() => {})),
 );
 routeLinksToBrowser(document);
+
+// ---------- Actions circle, and where the mascot stays ----------
+
+const circlePinned = $<HTMLOListElement>("circle-pinned");
+const circleMore = $("circle-more");
+const circleStatus = $("circle-status");
+const circleSmart = $<HTMLButtonElement>("circle-smart");
+const stayToggle = $<HTMLButtonElement>("stay-toggle");
+const CIRCLE_MAX = 6;
+/** The row to put the keyboard back on after the list is drawn again. */
+let circleFocus = -1;
+
+function saveCircle(pinned: string[]) {
+  if (!settings) return;
+  settings = { ...settings, circle: pinned };
+  renderCircle();
+  void invoke("set_circle", { pinned }).catch(() => {});
+}
+
+function moveCircle(from: number, to: number) {
+  if (!settings) return;
+  const list = [...settings.circle];
+  if (to < 0 || to >= list.length || from === to) return;
+  const [id] = list.splice(from, 1);
+  list.splice(to, 0, id);
+  circleFocus = to;
+  saveCircle(list);
+}
+
+function renderCircle() {
+  if (!settings) return;
+  const pinned = settings.circle.filter((id) => CIRCLE_NAMES[id]);
+  circlePinned.replaceChildren(
+    ...pinned.map((id, i) => {
+      const li = document.createElement("li");
+      li.className = "circle-item";
+      li.tabIndex = 0;
+      li.dataset.i = String(i);
+      li.setAttribute("aria-label", `${CIRCLE_NAMES[id]}, ${i + 1} of ${pinned.length}`);
+      const grip = document.createElement("span");
+      grip.className = "circle-grip";
+      grip.setAttribute("aria-hidden", "true");
+      const name = document.createElement("span");
+      name.className = "circle-name";
+      name.textContent = CIRCLE_NAMES[id];
+      const off = document.createElement("button");
+      off.type = "button";
+      off.className = "circle-off";
+      off.setAttribute("aria-label", `Take ${CIRCLE_NAMES[id]} off the circle`);
+      off.textContent = "×";
+      off.addEventListener("click", () => saveCircle(pinned.filter((p) => p !== id)));
+      li.append(grip, name, off);
+      li.addEventListener("keydown", (e) => {
+        if (e.target !== li) return;
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault();
+          moveCircle(i, i + (e.key === "ArrowUp" ? -1 : 1));
+        } else if (e.key === "Delete" || e.key === "Backspace") {
+          e.preventDefault();
+          circleFocus = Math.min(i, pinned.length - 2);
+          saveCircle(pinned.filter((p) => p !== id));
+        }
+      });
+      li.addEventListener("pointerdown", (e) => {
+        if (e.target === off || e.button !== 0) return;
+        dragCircle(li, i, e);
+      });
+      return li;
+    }),
+  );
+  if (!pinned.length) {
+    const empty = document.createElement("li");
+    empty.className = "circle-empty";
+    empty.textContent = "Nothing is pinned. Every action is behind the dots.";
+    circlePinned.append(empty);
+  }
+  if (circleFocus >= 0) (circlePinned.children[circleFocus] as HTMLElement | undefined)?.focus();
+  circleFocus = -1;
+  const full = pinned.length >= CIRCLE_MAX;
+  circleMore.replaceChildren(
+    ...CIRCLE_ACTIONS.filter((id) => !pinned.includes(id)).map((id) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip";
+      b.textContent = CIRCLE_NAMES[id];
+      b.disabled = full;
+      b.addEventListener("click", () => saveCircle([...pinned, id]));
+      return b;
+    }),
+  );
+  circleStatus.textContent = full ? "The circle is full. Take one off to add another." : "";
+  circleSmart.setAttribute("aria-checked", String(settings.circleSmart));
+  stayToggle.setAttribute("aria-checked", String(settings.stay));
+  document.querySelectorAll<HTMLButtonElement>("[data-wander]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.wander === settings!.wander)));
+}
+
+/** Drag a row to a new place in the list. The other rows slide out of its way. */
+function dragCircle(li: HTMLElement, from: number, start: PointerEvent) {
+  const rows = [...circlePinned.querySelectorAll<HTMLElement>(".circle-item")];
+  const step = rows.length > 1 ? rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top : li.offsetHeight;
+  let to = from;
+  let moved = false;
+  const move = (e: PointerEvent) => {
+    const dy = e.clientY - start.clientY;
+    if (!moved && Math.abs(dy) < 4) return;
+    if (!moved) {
+      moved = true;
+      li.setPointerCapture(start.pointerId);
+      li.classList.add("dragging");
+    }
+    to = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / step)));
+    li.style.transform = `translateY(${Math.max(-from * step, Math.min((rows.length - 1 - from) * step, dy))}px)`;
+    rows.forEach((r, i) => {
+      if (r === li) return;
+      const shift = i > from && i <= to ? -step : i < from && i >= to ? step : 0;
+      r.style.transform = shift ? `translateY(${shift}px)` : "";
+    });
+  };
+  const end = () => {
+    li.removeEventListener("pointermove", move);
+    li.removeEventListener("pointerup", end);
+    li.removeEventListener("pointercancel", end);
+    if (!moved) return;
+    circleFocus = to;
+    if (to !== from) return moveCircle(from, to);
+    renderCircle();
+  };
+  li.addEventListener("pointermove", move);
+  li.addEventListener("pointerup", end);
+  li.addEventListener("pointercancel", end);
+}
+
+circleSmart.addEventListener("click", () => {
+  if (!settings) return;
+  const smart = !settings.circleSmart;
+  settings = { ...settings, circleSmart: smart };
+  renderCircle();
+  void invoke("set_circle", { smart }).catch(() => {});
+});
+stayToggle.addEventListener("click", () => {
+  if (!settings) return;
+  const on = !settings.stay;
+  settings = { ...settings, stay: on };
+  renderCircle();
+  void invoke("set_stay", { on }).catch(() => {});
+});
+document.querySelectorAll<HTMLButtonElement>("[data-wander]").forEach((b) =>
+  b.addEventListener("click", () => {
+    if (!settings) return;
+    const level = b.dataset.wander as Settings["wander"];
+    settings = { ...settings, wander: level };
+    renderCircle();
+    void invoke("set_wander", { level }).catch(() => {});
+  }),
+);
 
 // ---------- Start ----------
 

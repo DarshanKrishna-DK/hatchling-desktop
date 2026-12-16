@@ -5,6 +5,7 @@ mod config;
 mod feed;
 mod feeding;
 mod hook;
+mod workbench;
 mod idle;
 mod lofi;
 mod watch;
@@ -119,6 +120,9 @@ struct Settings {
     stay: bool,
     wander: String,
     home: Option<(i32, i32)>,
+    circle: Vec<String>,
+    circle_smart: bool,
+    circle_uses: std::collections::BTreeMap<String, u32>,
     watch: bool,
     hook_enabled: bool,
     hook_port: Option<u16>,
@@ -138,6 +142,9 @@ fn settings_of(app: &AppHandle) -> Settings {
         stay: cfg.stay,
         wander: if matches!(cfg.wander.as_str(), "never" | "often") { cfg.wander.clone() } else { "sometimes".into() },
         home: cfg.home,
+        circle: cfg.circle.iter().filter(|id| config::CIRCLE_ACTIONS.contains(&id.as_str())).take(6).cloned().collect(),
+        circle_smart: cfg.circle_smart,
+        circle_uses: cfg.circle_uses.clone(),
         watch: cfg.watch,
         hook_enabled: cfg.hook_enabled,
         hook_port: *st.hook_port.lock().unwrap(),
@@ -267,6 +274,41 @@ pub(crate) fn apply_stay(app: &AppHandle, on: bool) {
 #[tauri::command]
 fn set_stay(app: AppHandle, on: bool) {
     apply_stay(&app, on);
+}
+
+/// The actions circle: which actions are pinned, in order, and whether the most used go first.
+#[tauri::command]
+fn set_circle(app: AppHandle, pinned: Option<Vec<String>>, smart: Option<bool>) {
+    let st = state(&app);
+    {
+        let mut cfg = st.cfg.lock().unwrap();
+        if let Some(mut pinned) = pinned {
+            pinned.retain(|id| config::CIRCLE_ACTIONS.contains(&id.as_str()));
+            pinned.dedup();
+            pinned.truncate(6);
+            cfg.circle = pinned;
+        }
+        if let Some(smart) = smart {
+            cfg.circle_smart = smart;
+        }
+    }
+    st.save();
+    broadcast_settings(&app);
+}
+
+/// An action of the circle was used. Counted on this computer only, to put the most used first.
+#[tauri::command]
+fn count_action(app: AppHandle, id: String) {
+    if !config::CIRCLE_ACTIONS.contains(&id.as_str()) {
+        return;
+    }
+    let st = state(&app);
+    {
+        let mut cfg = st.cfg.lock().unwrap();
+        let n = cfg.circle_uses.entry(id).or_insert(0);
+        *n = n.saturating_add(1);
+    }
+    save_soon(&app);
 }
 
 /// How much the mascot strolls: "never", "sometimes" or "often".
@@ -644,6 +686,28 @@ fn spawn_update_checks(app: &AppHandle) {
 
 // ---------- Presence: system idle time and the cursor near the mascot ----------
 
+/// Tell the mascot where the cursor is, about 15 times a second and only when it moved, so it
+/// can look towards it wherever it is on the screen. Nothing is sent while the mascot is hidden.
+fn spawn_cursor(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut last: Option<(i32, i32)> = None;
+        loop {
+            std::thread::sleep(Duration::from_millis(66));
+            if state(&app).hidden.load(Ordering::SeqCst) {
+                continue;
+            }
+            let Ok(c) = app.cursor_position() else { continue };
+            let now = (c.x.round() as i32, c.y.round() as i32);
+            if last.is_some_and(|l| (now.0 - l.0).abs() + (now.1 - l.1).abs() < 3) {
+                continue;
+            }
+            last = Some(now);
+            let _ = app.emit_to(PET, "pet:cursor", json!({ "x": now.0, "y": now.1 }));
+        }
+    });
+}
+
 fn spawn_presence(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
@@ -755,6 +819,20 @@ pub fn run() {
             play_move,
             set_watch,
             set_stay,
+            set_circle,
+            count_action,
+            feeding::feed_circle,
+            workbench::workbench_open,
+            workbench::bench_start,
+            workbench::bench_pick,
+            workbench::bench_load,
+            workbench::bench_preview,
+            workbench::bench_save,
+            workbench::bench_page,
+            workbench::bench_signatures,
+            workbench::bench_signature_keep,
+            workbench::bench_signature_forget,
+            workbench::bench_open_file,
             set_wander,
             set_home,
             user_idle_seconds,
@@ -762,6 +840,7 @@ pub fn run() {
             open_privacy_settings,
             feeding::feed_inspect,
             feeding::feed_page_thumbs,
+            feeding::feed_make_actions,
             feeding::feed_run,
             feeding::feed_cancel,
             feeding::feed_reveal,
@@ -814,6 +893,7 @@ pub fn run() {
             build_tray(&handle)?;
             start_hook(&handle);
             spawn_presence(&handle);
+            spawn_cursor(&handle);
             spawn_update_checks(&handle);
             // A shortcut that is taken is shown in the settings window; the app still starts.
             let _ = feeding::apply_shortcut(&handle);

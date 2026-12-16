@@ -55,13 +55,16 @@ More detail, with sources, is in [docs/distribution.md](docs/distribution.md).
 
 | You do this | The mascot does this |
 | --- | --- |
-| Click it | Celebrates |
-| Drag it | Moves, and stays where you drop it |
+| Click it | Opens its actions circle (see below) |
+| Right click it | Opens the Lofi mini player |
+| Move the pointer onto it | Waves, once for each visit |
+| Move the mouse anywhere on the screen | Looks towards the cursor. Head and eyes first, the body turns too when the cursor is far to the side, and it faces you again when the cursor rests |
+| Drag it | Moves. Where you drop it is its home, and it always comes back to it |
 | Leave the computer for 10 minutes | Falls asleep |
 | Move the mouse near it while it sleeps | Wakes up and says hello |
 | Drop files or a folder on it | Eats them and shows what it can do with them (see Feed me below) |
 | Press Ctrl + Alt + H | Comes over. With files selected, it eats them |
-| Nothing at all | Idles, looks around, winks, and sometimes takes a short walk |
+| Nothing at all | Idles, looks around, winks, and now and then takes a few steps out and back home |
 
 Everything else is in the tray menu (Windows) or menu bar menu (macOS):
 
@@ -69,7 +72,8 @@ Everything else is in the tray menu (Windows) or menu bar menu (macOS):
 - **Pick a move** plays any move right away: wave, say hello, bounce, celebrate, cheer, think, look around, wink, take a walk, nap or rest.
 - **Sound** turns the little sounds on or off.
 - **Watch with me** lets it watch films, series and anime with you (off until you turn it on, see below).
-- **Calm mode** keeps it to the occasional look or wink, with no walks.
+- **Stay here** stops all walking. Your mascot stays where you put it.
+- **Calm mode** keeps it to the occasional look or wink, with no walks. It only glances at the cursor with its eyes.
 - **Start at login** opens Hatchling Desktop when you sign in.
 - **Hide for an hour** tucks it away; it comes back by itself, or choose **Show now**.
 - **Move to the corner** brings it back to the bottom right.
@@ -77,7 +81,28 @@ Everything else is in the tray menu (Windows) or menu bar menu (macOS):
 
 Cannot find the tray icon? Open Hatchling Desktop again from the Start menu (Windows) or Applications (macOS) and the mascot comes back. On Windows you can also open the settings window directly with `"%LOCALAPPDATA%\Hatchling Desktop\hatchling-desktop.exe" --settings`.
 
-If your computer is set to reduce motion (Windows: Settings > Accessibility > Visual effects > Animation effects; macOS: System Settings > Accessibility > Display > Reduce motion), the mascot holds still poses and never walks.
+If your computer is set to reduce motion (Windows: Settings > Accessibility > Visual effects > Animation effects; macOS: System Settings > Accessibility > Display > Reduce motion), the mascot holds still poses, never walks, and does not follow the cursor or wave when you hover.
+
+**Never in your way.** The mascot strolls only when you have been away from the keyboard and mouse for a minute, never near your cursor, and only a few steps from its home before it walks back. Choose how often under **Where it stays** in the settings window: **Never**, **Now and then** or **Often**. Turn on **Stay here** and it does not walk at all.
+
+### The actions circle
+
+Click your mascot and its actions open around it. Ctrl + Alt + H with nothing selected opens the same circle where your cursor is. Pick with the mouse, the arrow keys and Enter, or the number next to an action. Esc closes it.
+
+- Up to 6 actions sit around the mascot. To start with these are **Stay here**, **Pick files**, **Paste**, **Play lofi**, **Make** and **Dance**.
+- The dots open a list of everything else: Pick folder, Workbench, Wave, Celebrate, Nap, Walk, Watch with me, Wander, Change mascot, Settings, Go to the corner and Hide.
+- In the settings window, under **Actions circle**, choose which actions are pinned and their order (drag a row, or use the up and down arrow keys). **Put my most used actions first** sorts the pinned ones by how often you use them. The count stays on this computer and is never sent anywhere.
+
+**Make** creates small things from a few words, with no file needed:
+
+| Make | What you get |
+| --- | --- |
+| QR code | A QR code of the link or text you type, or of the text you copied. Saved as PNG and SVG, and the picture is copied too |
+| Password | A strong password, copied to the clipboard. It is never shown, saved or written to any log |
+| Colour pick | Point at any colour on the screen and hold still. You get its HEX, RGB and HSL values; HEX is copied. It reads the one dot under the cursor and nothing else |
+| Gradient | A gradient picture (wide, square or tall) from two colours, with the CSS for it copied |
+
+Made files go to the folder you chose for results, or to `Documents\Hatchling`.
 
 ### Feed me
 
@@ -85,12 +110,23 @@ Drag files or a folder onto your mascot. It opens its mouth as they come near, e
 
 | You feed it | It can |
 | --- | --- |
-| One PDF | Shrink it, split it into pages, pick pages, rotate pages, turn pages into pictures, copy the text |
+| One PDF | Shrink it, split it, pick, delete, reorder or rotate pages, add a watermark or page numbers, protect it with a password or unlock it, sign it, turn pages into pictures, get the pictures inside it, copy the text or save it as a text file |
 | Several PDFs | Merge them, or merge and shrink |
-| Pictures | Shrink, convert (PNG, JPG, WebP), resize, strip location and camera info, make a PDF, copy the text in the picture |
+| Pictures | Shrink, convert (PNG, JPG, WebP, AVIF), resize, crop to a shape, rotate or flip, fit to social sizes, remove a plain background, strip location and camera info, get the colours, make a PDF, copy the text in the picture, edit, or frame a screenshot. An SVG becomes a PNG |
+| A video (Windows) | Shrink it, make it an MP4, trim it, make a GIF, get the sound, get a sheet of frames, see its details |
+| A sound file (Windows) | Convert it (MP3, M4A, WAV, FLAC), trim it, see its details |
+| A CSV file | Make it an Excel file or JSON, clean it, see stats for each column |
+| A JSON file | Format it, check it, make it a CSV |
+| A Markdown file | Make it a PDF or a web page |
 | A folder | Zip it, show what takes the space, find duplicate files |
 | A zip file | Unzip it |
-| Anything | Zip it, get a checksum, copy its path |
+| Anything | See a File info card (kind, size, dates, checksum), zip it, copy its path |
+
+The ring shows the 7 most useful actions first. **More** shows the rest.
+
+Video and sound use the encoders that come with Windows (Media Foundation), so there is nothing extra to install. They are not ready on macOS yet.
+
+**The workbench.** Three tools need more room than a ring, so they open in their own window: **Sign** a PDF (draw or type a signature, drag it into place, and keep it on this computer for next time), **Frame** a screenshot (background colour or gradient, room around it, round corners, a shadow) and **Edit** a photo (crop, turn, flip, brightness, contrast, colour and a few filters). Open it from the ring after feeding a PDF or a picture, or choose **Workbench** in the actions circle. Ctrl + S saves, Alt + 1 to 3 changes tool, Esc closes the window.
 
 Good to know:
 
@@ -103,7 +139,7 @@ Good to know:
 **The shortcut.** Press **Ctrl + Alt + H** (Control + Option + H on a Mac) anywhere:
 
 - With files selected in Explorer or Finder, the mascot hops over and eats them.
-- With nothing selected, it comes back (also when it was hidden), waves, and offers to pick files or a folder, feed it the files you copied, open the settings or hide.
+- With nothing selected, it comes back (also when it was hidden), waves, and opens its actions circle.
 - On Windows the same key also **starts Hatchling** when it is closed. Windows keeps the key on the Start menu entry. This starts working after you have opened Hatchling once and closed it with **Quit Hatchling**. Opening Hatchling Desktop again from the Start menu calls the mascot in the same way.
 - On a Mac the key works while Hatchling is open. To open it from the keyboard, use Spotlight (Command + Space, type Hatchling), or make a shortcut in the Shortcuts app with the action **Open App**, choose Hatchling Desktop, and give it a key. The first time you use the shortcut with Finder, macOS asks whether Hatchling Desktop may control Finder; it needs that to see which files you selected.
 

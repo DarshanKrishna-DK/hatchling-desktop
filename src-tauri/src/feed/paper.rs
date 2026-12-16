@@ -333,37 +333,6 @@ impl FontBook {
         (ops, width * size / 1000.0)
     }
 
-    /// Break `s` into lines no wider than `max`. A word longer than a line is cut.
-    pub fn wrap(&mut self, s: &str, face: Face, size: f32, max: f32) -> Vec<String> {
-        let mut lines = Vec::new();
-        for para in s.split('\n') {
-            let mut line = String::new();
-            for word in para.split_whitespace() {
-                let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
-                if self.width(&candidate, face, size) <= max {
-                    line = candidate;
-                    continue;
-                }
-                if !line.is_empty() {
-                    lines.push(std::mem::take(&mut line));
-                }
-                // The word alone may still be too wide: cut it letter by letter.
-                let mut piece = String::new();
-                for c in word.chars() {
-                    piece.push(c);
-                    if self.width(&piece, face, size) > max && piece.chars().count() > 1 {
-                        piece.pop();
-                        lines.push(std::mem::take(&mut piece));
-                        piece.push(c);
-                    }
-                }
-                line = piece;
-            }
-            lines.push(line);
-        }
-        lines
-    }
-
     /// Write the fonts into `doc`. Returns the name and object of each, for the pages' resources.
     pub fn embed(self, doc: &mut Document) -> Vec<(String, ObjectId)> {
         let mut out = Vec::new();
@@ -583,10 +552,6 @@ impl Paper {
         self.book.width(s, face, size)
     }
 
-    pub fn wrap(&mut self, s: &str, face: Face, size: f32, max: f32) -> Vec<String> {
-        self.book.wrap(s, face, size, max)
-    }
-
     /// Write `s` with its left end at `x` and its baseline at `y`. Returns its width.
     pub fn text(&mut self, x: f32, y: f32, s: &str, face: Face, size: f32, color: Rgb) -> f32 {
         let (show, width) = self.book.show(s, face, size);
@@ -718,23 +683,12 @@ mod tests {
     }
 
     #[test]
-    fn built_in_fonts_measure_and_wrap() {
+    fn built_in_fonts_measure() {
         let mut book = FontBook::builtin("F");
         // "Hello" in Helvetica: 722 + 556 + 222 + 222 + 556 thousandths.
         assert!((book.width("Hello", Face::Regular, 10.0) - 22.78).abs() < 0.01);
         assert!((book.width("abc", Face::Mono, 10.0) - 18.0).abs() < 0.01);
         assert!(book.width("Hello", Face::Bold, 10.0) > book.width("Hello", Face::Regular, 10.0));
-        let lines = book.wrap("one two three four five six", Face::Regular, 10.0, 60.0);
-        assert!(lines.len() >= 2);
-        assert_eq!(lines.join(" "), "one two three four five six");
-        for l in &lines {
-            assert!(book.width(l, Face::Regular, 10.0) <= 60.0);
-        }
-        // A word wider than the line is cut, and blank lines are kept.
-        let cut = book.wrap("Supercalifragilistic\n\nend", Face::Regular, 10.0, 30.0);
-        assert!(cut.len() > 3);
-        assert!(cut.contains(&String::new()));
-        assert_eq!(cut.concat(), "Supercalifragilisticend");
     }
 
     #[test]

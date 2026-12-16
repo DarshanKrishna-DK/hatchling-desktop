@@ -12,6 +12,11 @@ export interface Settings {
   wander: "never" | "sometimes" | "often";
   /** Where the user put the mascot (corner of its box, physical pixels). */
   home: [number, number] | null;
+  /** The actions pinned around the mascot, in order. */
+  circle: string[];
+  /** Put the most used pinned actions first. */
+  circleSmart: boolean;
+  circleUses: Record<string, number>;
   /** Watch with me (off by default). */
   watch: boolean;
   hookEnabled: boolean;

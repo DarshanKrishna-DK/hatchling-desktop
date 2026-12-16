@@ -93,10 +93,21 @@ const P: Record<string, string> = {
   // A dropper that picks a colour.
   pipette: '<path d="m13 7 4 4"/><path d="m11.5 8.5-7 7V19h3.500l7-7"/><path d="m14.5 5.5 1.3-1.300a2.3 2.3 0 0 1 3.3 0l.700.700a2.3 2.3 0 0 1 0 3.300L18.5 9.500z"/>',
   gradient: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8 4v16" stroke-dasharray="1.5 2.5"/><path d="M12 4v16" stroke-dasharray="3 2"/><path d="M16 4v16"/>',
-  invoice: '<path d="M6 3h8l5 5v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/><path d="M8 12h4"/><path d="M8 15.500h8"/><path d="M14.5 12H16"/><path d="M8 18.500h8"/>',
-  // A till roll with a zigzag foot.
-  receipt: '<path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.500L6 21z"/><path d="M9 8h6"/><path d="M9 11.500h6"/><path d="M9 15h3"/>',
   // A spark: make something new.
+  // The actions circle.
+  pin: '<path d="M9 4h6l-1 6 3.500 3.500v1.500H6.500v-1.500L10 10z"/><path d="M12 15v6"/>',
+  wave: '<path d="M8 13V6.500a1.500 1.500 0 0 1 3 0V11"/><path d="M11 11V4.500a1.500 1.500 0 0 1 3 0V11"/><path d="M14 11V6a1.500 1.500 0 0 1 3 0v8a6 6 0 0 1-6 6h-.500a5 5 0 0 1-4.200-2.300L4 14.200a1.400 1.400 0 0 1 2.300-1.600L8 14.500"/><path d="M19.500 3.500a4 4 0 0 1 1.500 3"/>',
+  dance: '<path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/>',
+  party: '<path d="m4 20 4.500-12 7.500 7.500z"/><path d="M14 4v2"/><path d="M19 9h2"/><path d="m17.500 5.500 1.500-1.500"/><path d="M12.500 9.500c1-2 3-2.500 4.500-1.500"/>',
+  moon: '<path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/>',
+  walk: '<circle cx="13" cy="4.500" r="1.800"/><path d="m9 21 2.500-6-2-2.500 1-4.500 3 2 2.500 1"/><path d="M10.500 8 7.500 10v3"/><path d="m13 14.500 2.500 2.500.500 4"/>',
+  music: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4.500" height="6" rx="1.500"/><rect x="16.500" y="14" width="4.500" height="6" rx="1.500"/>',
+  pause: '<rect x="6.500" y="5" width="3.500" height="14" rx="1.200"/><rect x="14" y="5" width="3.500" height="14" rx="1.200"/>',
+  bench: '<path d="M3 9h18"/><path d="M5 9v10"/><path d="M19 9v10"/><path d="M5 14h14"/><path d="m9 9 2-4h2l2 4"/>',
+  watch: '<rect x="3" y="6" width="18" height="12" rx="2.500"/><path d="m10.500 9.500 4 2.500-4 2.500z"/><path d="M8 21h8"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><path d="m15.500 8.500-2 5-5 2 2-5z"/>',
+  mascot: '<path d="M12 3c4 0 7 3.500 7 9s-3 9-7 9-7-3.500-7-9 3-9 7-9z"/><path d="M9.500 11v.500"/><path d="M14.500 11v.500"/><path d="M10 15c1.200 1 2.800 1 4 0"/>',
+  corner: '<path d="M5 5v14h14"/><path d="M19 5 9.500 14.500"/><path d="M9.500 9.500v5h5"/>',
   make: '<path d="M12 3l1.8 5.200L19 10l-5.2 1.800L12 17l-1.8-5.200L5 10l5.2-1.800z"/><path d="M18.5 15.500v4"/><path d="M16.5 17.500h4"/>',
   volume: '<path d="M4 9.500v5h3.500L12 18V6L7.5 9.500z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.500a7.5 7.5 0 0 1 0 11"/>',
   // Six dots: this can be dragged.

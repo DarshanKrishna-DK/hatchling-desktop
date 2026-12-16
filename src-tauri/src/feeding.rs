@@ -235,7 +235,11 @@ pub fn feed_page_thumbs(path: String) -> PageStrip {
 /// `feed://failed`.
 #[tauri::command]
 pub fn feed_run(app: AppHandle, action_id: String, paths: Vec<String>, options: Option<Value>) -> Result<u64, String> {
-    let out_dir = state(&app).cfg.lock().unwrap().feed_out_dir.clone().map(PathBuf::from).filter(|d| d.is_dir());
+    let mut out_dir = state(&app).cfg.lock().unwrap().feed_out_dir.clone().map(PathBuf::from).filter(|d| d.is_dir());
+    if out_dir.is_none() && action_id.starts_with("make.") {
+        // Made from nothing, so there is no file to save it next to: Documents, Hatchling.
+        out_dir = app.path().document_dir().ok().map(|d| d.join("Hatchling"));
+    }
     feed_state(&app).jobs.submit(Request {
         action: action_id,
         paths: paths.into_iter().map(PathBuf::from).collect(),
@@ -247,6 +251,12 @@ pub fn feed_run(app: AppHandle, action_id: String, paths: Vec<String>, options: 
 #[tauri::command]
 pub fn feed_cancel(app: AppHandle, job_id: u64) -> bool {
     feed_state(&app).jobs.cancel(job_id)
+}
+
+/// The things on the Make page of the actions circle.
+#[tauri::command]
+pub fn feed_make_actions() -> Vec<feed::Action> {
+    feed::make_actions()
 }
 
 /// Show a result in Explorer or Finder.
@@ -554,6 +564,13 @@ pub fn call(app: &AppHandle, launched: bool) {
     });
 }
 
+/// The mascot was clicked: open the actions circle where it stands.
+#[tauri::command(async)]
+pub fn feed_circle(app: AppHandle) {
+    let copied = native::clipboard_files().iter().filter(|p| p.exists()).count();
+    let _ = app.emit_to(PET, "feed:call", json!({ "clipboard": copied, "here": true }));
+}
+
 /// The app's own program or a shortcut to it.
 fn is_this_app(p: &Path) -> bool {
     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -585,6 +602,7 @@ pub fn feed_call_action(app: AppHandle, action: String) {
             feed_files(&app, files, "picked");
         }
         "settings" => crate::open_settings(&app),
+        "corner" => crate::place_pet(&app, true),
         "hide" => crate::hide_for_an_hour(&app),
         _ => {}
     }
@@ -634,10 +652,18 @@ pub fn dev_command(app: &AppHandle, args: &[String]) {
         match a.strip_prefix("--feed-dev=") {
             // As if the shortcut was pressed.
             Some("call") => call(app, false),
+            // As if the mascot was clicked.
+            Some("circle") => feed_circle(app.clone()),
+            // Open the workbench: bench:frame or bench:sign=C:\\some\\file.pdf
+            Some(word) if word.starts_with("bench:") => {
+                let (tool, path) = word[6..].split_once('=').map(|(t, p)| (t, Some(p.to_string()))).unwrap_or((&word[6..], None));
+                let _ = crate::workbench::workbench_open(app.clone(), tool.to_string(), path);
+            }
             // Stay here on or off, and back to the corner.
             Some("stay:on") => crate::apply_stay(app, true),
             Some("stay:off") => crate::apply_stay(app, false),
             Some("corner") => crate::place_pet(app, true),
+            Some("settings") => crate::open_settings(app),
             // Play one of the mascot's moves, such as move:walk.
             Some(word) if word.starts_with("move:") => {
                 let _ = app.emit_to(PET, "pet:move", &word[5..]);

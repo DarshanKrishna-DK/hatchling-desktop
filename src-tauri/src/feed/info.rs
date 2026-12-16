@@ -16,12 +16,6 @@ pub fn local_stamp(t: SystemTime) -> String {
     format!("{} {} {}, {:02}:{:02}", local.day(), MONTHS[local.month() as usize - 1], local.year(), local.hour(), local.minute())
 }
 
-/// Today as "16 Dec 2026".
-pub fn today() -> String {
-    let stamp = local_stamp(SystemTime::now());
-    stamp.split(',').next().unwrap_or("").to_string()
-}
-
 /// Endings that mean the same kind of file.
 const SAME: &[&[&str]] = &[&["jpg", "jpeg", "jpe", "jfif"], &["tif", "tiff"], &["mp4", "m4v"], &["mov", "qt"], &["mpg", "mpeg"], &["heic", "heif"], &["ico", "cur"]];
 
@@ -255,6 +249,5 @@ mod tests {
         let s = local_stamp(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86_400 * 365));
         // One year after 1970, whatever the time zone: late 1970 or early 1971.
         assert!(s.contains("1970") || s.contains("1971"), "{s}");
-        assert_eq!(today().matches(' ').count(), 2);
     }
 }
