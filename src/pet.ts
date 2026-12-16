@@ -105,7 +105,15 @@ let lowTimer = 0;
 let settleTimer = 0;
 
 const LOW_FPS_AWAKE = 12;
-const LOW_FPS_ASLEEP = 5;
+/**
+ * Asleep it does not hold still while someone may be looking: the Z letters and the snore bubble
+ * are drawn by the engine one frame at a time, so a held frame freezes them in the air. 8 fps
+ * keeps them drifting (they rise about a third of the mascot in 3.6 s) for about 2% of the CPU.
+ * Once the user is away (no input for the nap time) it holds still again, and picks up on return.
+ */
+const LOW_FPS_ASLEEP = 8;
+/** No keyboard or mouse input for the nap time (the app's "idle"). */
+let userAway = false;
 /** Protest stomps read better a little smoother than idle breathing. */
 const LOW_FPS_PROTEST = 24;
 /** Bobbing along to music. */
@@ -182,8 +190,8 @@ function breathe(ms: number) {
   // Protest stomps and reaction loops (crying, dancing) keep going: no hold. Plain watching holds
   // its pose after a moment, with a breath now and then (see glance), which halves the drawing.
   if (watchPhase === "protest" || (watchPhase === "watching" && reacting)) return;
-  // Bobbing along to music keeps going too.
-  if (lofi?.grooving()) return;
+  // Bobbing along to music keeps going too, and so does sleep (the Z letters drift up).
+  if (lofi?.grooving() || (asleep && !userAway)) return;
   if (watchPhase === "watching") ms = WATCH_HOLD;
   stillTimer = window.setTimeout(() => {
     if (mode === "low") setMode("still");
@@ -237,8 +245,13 @@ const restState = () => (watchPhase === "watching" ? "watch" : watchPhase === "p
 function doMove(name: string, quiet = false) {
   if (hidden || feeding) return;
   if (name === "walk") return void walk(true);
-  if (name === "sleep") return goToSleep();
-  if (asleep) asleep = false;
+  if (name === "sleep") return goToSleep(!quiet);
+  if (asleep) {
+    asleep = false;
+    // A one-shot goes back to the loop it interrupted: from sleep, that would be sleep again,
+    // with the app thinking the mascot is awake (it then turned towards the cursor in its sleep).
+    if (ONE_SHOT[name]) setState("idle");
+  }
   if (walking && name !== "idle") walking.cancel();
   window.clearTimeout(reactTimer);
   setState(name);
@@ -253,18 +266,40 @@ function doMove(name: string, quiet = false) {
   else if (ONE_SHOT[name] && watchPhase !== "off") returnTimer = window.setTimeout(() => setState(restState()), ONE_SHOT[name]);
 }
 
-function goToSleep() {
+/**
+ * Whether the cursor moving near the mascot may wake it. A nap the user asks for (the circle,
+ * the tray) starts with the cursor right there: it only counts once the cursor has been away.
+ */
+let wakeArmed = true;
+
+function goToSleep(asked = false) {
   if (asleep) return;
   lookAhead();
   if (walking) walking.cancel();
   asleep = true;
+  wakeArmed = !asked;
+  if (asked) void cursorNear().then((near) => (wakeArmed ||= !near));
   setState("sleep");
   bump(1800);
+}
+
+/** True when the cursor is within the "near" distance the app uses (140 logical px of the box). */
+async function cursorNear() {
+  const [c, p] = await Promise.all([cursorPosition().catch(() => null), boxPos().catch(() => null)]);
+  if (!c || !p) return false;
+  const s = boxSize();
+  const dx = Math.max(p.x - c.x, 0, c.x - (p.x + s.width));
+  const dy = Math.max(p.y - c.y, 0, c.y - (p.y + s.height));
+  return Math.hypot(dx, dy) <= 140 * dpr();
 }
 
 function wake() {
   if (!asleep) return;
   asleep = false;
+  // Idle first, so the hello ends awake and not back in the sleep loop it interrupted.
+  setState("idle");
+  // Say hello first; looking at the cursor comes back after it (eased by the engine).
+  resumeFollow(1700);
   doMove("welcome", calm);
   const back = nap?.home;
   nap = null;
@@ -723,7 +758,24 @@ let aim = [0, 0, 0];
 /** The corner of the box on screen (physical pixels), kept so every cursor message need not ask. */
 let boxAt: { x: number; y: number } | null = null;
 
-const mayFollow = () => !asleep && !hidden && !feeding && !walking && !dragging && !reduced && watchPhase === "off";
+/** No looking at the cursor until then (after waking, it says hello first). */
+let followFrom = 0;
+let followTimer = 0;
+/** The last cursor position the app sent, kept while not following, to pick up from on resume. */
+let lastCursor: { x: number; y: number } | null = null;
+
+const mayFollow = () =>
+  !asleep && !hidden && !feeding && !walking && !dragging && !reduced && watchPhase === "off" &&
+  el.state !== "sleep" && performance.now() >= followFrom;
+
+/** Look at the cursor again in `ms`, from where it is then. */
+function resumeFollow(ms: number) {
+  followFrom = performance.now() + ms;
+  window.clearTimeout(followTimer);
+  followTimer = window.setTimeout(() => {
+    if (lastCursor) onCursor(lastCursor);
+  }, ms + 20);
+}
 
 /** Ease the body towards where it should face. Runs with each low-rate frame. */
 function easeBody(dt: number) {
@@ -744,6 +796,7 @@ function lookAhead() {
 
 /** The cursor moved to `c` (physical pixels, anywhere on the screen). */
 function onCursor(c: { x: number; y: number }) {
+  lastCursor = c;
   if (!mayFollow()) return;
   const s = stage();
   if (!s?.setLookTarget || !s.camera || !s.mascot) return;
@@ -837,6 +890,7 @@ window.addEventListener("pointerup", () => {
     if (asleep) {
       asleep = false;
       setState("idle");
+      resumeFollow(600);
     }
     walking?.cancel();
     void invoke("feed_circle").catch(() => {});
@@ -986,8 +1040,9 @@ const feed = initFeed({
   act(id) {
     if (id === "stay") void invoke("set_stay", { on: !stay }).catch(() => {});
     else if (id === "watch") void invoke("set_watch", { enabled: !settings?.watch }).catch(() => {});
-    else if (id === "lofi") lofi?.command({ type: "toggle" });
-    else if (id === "nap") goToSleep();
+    // The circle's Lofi opens the player (moods, next, volume), and starts the music if it is off.
+    else if (id === "lofi") lofi?.openPlayer(true);
+    else if (id === "nap") goToSleep(true);
     else if (id === "walk") void walk(true);
     else doMove(id);
   },
@@ -1052,10 +1107,17 @@ async function main() {
   });
   await listen<{ idle: boolean; near: boolean; moved: boolean }>("pet:presence", (e) => {
     const { idle, near, moved } = e.payload;
+    if (idle !== userAway) {
+      userAway = idle;
+      // Asleep and nobody there: hold the frame. Back again: the Z letters drift on.
+      if (asleep) breathe(userAway ? LOW_HOLD_ASLEEP : 0);
+    }
     // Watching a film means no keyboard or mouse for a long time; that is not being away.
     // While watching along, only playback puts it to sleep or wakes it.
     if (watchPhase !== "off" || feeding) return;
-    if (asleep && near && moved) return wake();
+    // A nap the user asked for ends only once the cursor has been away and comes back.
+    if (asleep && !near) wakeArmed = true;
+    if (asleep && near && moved && wakeArmed) return wake();
     if (idle && !asleep) return goToSleep();
     if (near && !asleep) breathe(LOW_HOLD_AWAKE);
   });
