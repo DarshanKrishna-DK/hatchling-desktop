@@ -93,6 +93,75 @@
         </div>
       </section>
 
+      <section class="card lofi" id="lofi-card" aria-labelledby="lofi-title" data-status="stopped">
+        <div class="card-head">
+          <h2 id="lofi-title">Lofi with your mascot</h2>
+          <p class="pill state" id="lofi-state" data-tone="off"><span class="dot" aria-hidden="true"></span><span id="lofi-state-text">Off</span></p>
+        </div>
+        <p class="body">Soft beats made on this computer, with your mascot singing along in headphones. Right click your mascot to open the mini player.</p>
+
+        <div class="lofi-bar">
+          <button type="button" class="btn primary" id="lofi-play">Play</button>
+          <button type="button" class="btn" id="lofi-next">Next track</button>
+          <button type="button" class="btn" id="lofi-open">Open the player</button>
+        </div>
+
+        <div class="field">
+          <label class="label" for="lofi-volume">Volume</label>
+          <input type="range" id="lofi-volume" min="0" max="100" step="1" value="60" />
+        </div>
+
+        <div class="switch-row lofi-row">
+          <div class="switch-copy">
+            <span class="switch-label" id="lofi-sing-label">Mascot sings along</span>
+            <span class="switch-hint" id="lofi-sing-hint">Your mascot hums the tune. When this is off, an instrument plays it.</span>
+          </div>
+          <button type="button" class="switch" id="lofi-sing" role="switch" aria-checked="true" aria-labelledby="lofi-sing-label" aria-describedby="lofi-sing-hint">
+            <span class="knob" aria-hidden="true"></span>
+          </button>
+        </div>
+
+        <div class="field">
+          <span class="label" id="lofi-ambience-label">Ambience</span>
+          <div class="lofi-choices" id="lofi-ambience" role="radiogroup" aria-labelledby="lofi-ambience-label"></div>
+        </div>
+
+        <div class="switch-row lofi-row">
+          <div class="switch-copy">
+            <span class="switch-label" id="lofi-shuffle-label">Shuffle</span>
+            <span class="switch-hint" id="lofi-shuffle-hint">Play the tracks in a mixed order.</span>
+          </div>
+          <button type="button" class="switch" id="lofi-shuffle" role="switch" aria-checked="false" aria-labelledby="lofi-shuffle-label" aria-describedby="lofi-shuffle-hint">
+            <span class="knob" aria-hidden="true"></span>
+          </button>
+        </div>
+
+        <div class="switch-row lofi-row">
+          <div class="switch-copy">
+            <span class="switch-label" id="lofi-others-label">Move to music from other players</span>
+            <span class="switch-hint" id="lofi-others-hint">When Spotify, a browser or another player plays music, your mascot puts on headphones and moves along. The song shows in the mini player, with play, pause and next.</span>
+          </div>
+          <button type="button" class="switch" id="lofi-others" role="switch" aria-checked="true" aria-labelledby="lofi-others-label" aria-describedby="lofi-others-hint">
+            <span class="knob" aria-hidden="true"></span>
+          </button>
+        </div>
+        <p class="privacy"><span class="privacy-mark" aria-hidden="true"></span>The song name comes from the same place your media keys use. It is shown to you and goes nowhere else.</p>
+
+        <div class="field lofi-collection-field">
+          <div class="lofi-collection-head">
+            <span class="label" id="lofi-collection-label">Collection</span>
+            <span class="hint" id="lofi-count"></span>
+          </div>
+          <div class="lofi-choices" id="lofi-moods" role="radiogroup" aria-label="Mood"></div>
+          <ul class="lofi-tracks" id="lofi-tracks" aria-labelledby="lofi-collection-label"></ul>
+        </div>
+
+        <div class="actions">
+          <button type="button" class="btn small" id="lofi-save">Save this track as an audio file</button>
+        </div>
+        <p class="note" id="lofi-note" role="status">Every track is written fresh from a short recipe, so it sounds the same each time and needs no download.</p>
+      </section>
+
       <section class="card" aria-labelledby="moves-title">
         <div class="card-head">
           <h2 id="moves-title">Try a move</h2>

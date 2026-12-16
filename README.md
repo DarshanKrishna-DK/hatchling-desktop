@@ -90,6 +90,18 @@ Pause the video and it gets cross, walks to the middle of the screen and stomps 
 
 What it cannot do: it hears the sound, it does not see the picture, so a silent scare or a quiet joke goes past it. Sound from other apps playing at the same time (a call, a game) mixes in. A video that does not report itself to the system's media controls is not noticed. It is a guess from sound, so now and then it laughs at the wrong moment, like the rest of us.
 
+### Lofi with your mascot
+
+Right click your mascot (or choose **Lofi** in the tray menu) and a small player opens beside it. Press play and your mascot puts on headphones, bobs to the beat and hums the tune, with its mouth moving on every sung note.
+
+- **32 tracks in 8 moods:** Focus, Chill, Rainy, Sunny, Sleepy, Late night, Happy and Deep work. Pick a mood, like the tracks you want to keep, or shuffle.
+- **Made on your computer.** Every track is written and played by the app from a short recipe (a seed and a few choices), so nothing is downloaded or streamed and there is no account. The same track has the same notes every time.
+- **Settings** (in **Change mascot…**): volume, mascot singing on or off, and the ambience (rain, cafe, vinyl crackle only, or none).
+- **Save as audio file** writes the current track as a WAV file wherever you choose.
+- **Other players.** When Spotify, a browser or another player plays music, your mascot puts on headphones and moves along. The mini player shows the song and has play, pause and next for it. This uses the system's media controls (the same ones your media keys use), needs no sign in, and the song name goes nowhere. You can turn it off in the settings.
+
+The player closes when you click somewhere else or press Escape. Space plays and pauses, and every control works from the keyboard.
+
 ### Using your own mascot
 
 1. Make and save a mascot on [get-hatchling.com](https://get-hatchling.com).
@@ -152,6 +164,8 @@ Add this to `~/.claude/settings.json` to have your mascot think while Claude wor
 - **Updates** use the Tauri updater. Every update is checked against our own signing key (minisign) before it installs. This is separate from Apple and Microsoft signing and works without them.
 
 - **Watch with me** runs in one background thread that only does real work while a video plays: it asks the media controls twice a second, captures system audio (WASAPI loopback on Windows, ScreenCaptureKit on macOS), turns it into 16 kHz mono and runs YAMNet every half second. YAMNet runs in plain Rust (no ML runtime): the official weights with batch norm folded in, stored as 8-bit integers (3.8 MB, `scripts/yamnet-convert.py`). A small rule set turns the sound scores into reactions, with smoothing, cooldowns and some chance, so the mascot reacts when something clearly happens and otherwise watches. Third-party notices are in `src-tauri/models/THIRD-PARTY-NOTICES.md` and ship with the app.
+
+- **Lofi** is plain Web Audio in the mascot's window (`src/lofi/`): no samples and no audio files. A composer turns each recipe into notes (chords with smooth voice leading, a bass line that follows the kick, swung drums, a sung melody), and a small synth plays them with built in nodes only: FM and wavetable keys, a formant voice, a delay line reverb, tape wobble, vinyl crackle, a limiter. Notes are scheduled about a second ahead by a slow timer, there is no JavaScript per sample, and the audio stops completely when you pause. Saving a track renders it offline with the same code. `node scripts/lofi-render.mjs --out <folder>` renders tracks to WAV in headless Chrome (with `npx vite --port 1431 --strictPort` running) for tuning.
 
 ## Building it yourself
 

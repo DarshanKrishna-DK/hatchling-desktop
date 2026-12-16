@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hatchling lofi</title>
+    <script type="module" src="/src/lofi/player.ts"></script>
+  </head>
+  <body>
+    <main class="player" id="player" data-place="above" data-status="stopped" aria-label="Lofi player" tabindex="-1">
+      <header class="head">
+        <p class="eyebrow" id="eyebrow">Lofi with your mascot</p>
+        <button type="button" class="icon ghost" id="close" aria-label="Close the player">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9" /></svg>
+        </button>
+      </header>
+
+      <div class="title-row">
+        <h1 class="title" id="title">Press play</h1>
+        <button type="button" class="icon like" id="like" aria-pressed="false" aria-label="Like this track">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16.4S3.6 12.7 3.6 8.2a3.4 3.4 0 0 1 6.4-1.6 3.4 3.4 0 0 1 6.4 1.6c0 4.5-6.4 8.2-6.4 8.2z" /></svg>
+        </button>
+      </div>
+
+      <div class="progress" aria-hidden="true">
+        <div class="bar"><span class="fill" id="fill"></span></div>
+        <span class="time" id="time">0:00</span>
+      </div>
+
+      <div class="transport">
+        <button type="button" class="icon" id="prev" aria-label="Previous track">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path class="solid" d="M15 5.2v9.6L8 10z" /><path d="M6 5.5v9" /></svg>
+        </button>
+        <button type="button" class="icon play" id="play" aria-label="Play">
+          <svg class="i-play" viewBox="0 0 20 20" aria-hidden="true"><path class="solid" d="M7 4.6v10.8l9-5.4z" /></svg>
+          <svg class="i-pause" viewBox="0 0 20 20" aria-hidden="true"><path class="solid" d="M5.6 4.6h3.2v10.8H5.6zM11.2 4.6h3.2v10.8h-3.2z" /></svg>
+        </button>
+        <button type="button" class="icon" id="next" aria-label="Next track">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path class="solid" d="M5 5.2v9.6l7-4.8z" /><path d="M14 5.5v9" /></svg>
+        </button>
+        <label class="volume">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path class="solid" d="M3.5 8h2.8L10 5v10l-3.7-3H3.5z" /><path d="M12.6 7.6a3.4 3.4 0 0 1 0 4.8M14.6 5.6a6.2 6.2 0 0 1 0 8.8" /></svg>
+          <span class="sr">Volume</span>
+          <input type="range" id="volume" min="0" max="100" step="1" value="60" />
+        </label>
+      </div>
+
+      <div class="moods" id="moods" role="radiogroup" aria-label="Mood"></div>
+
+      <div class="options">
+        <button type="button" class="opt" id="shuffle" aria-pressed="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h2.6c2.6 0 4.2 8 6.8 8H16M3 14h2.6c1 0 1.8-1 2.6-2.4M16 6h-3.6c-.9 0-1.7.9-2.4 2.1M14 4l2 2-2 2M14 12l2 2-2 2" /></svg>
+          Shuffle
+        </button>
+        <button type="button" class="opt" id="sing" aria-pressed="true">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 13.5V5.2l7-1.4v8.2" /><circle class="solid" cx="6.2" cy="13.6" r="1.9" /><circle class="solid" cx="13.2" cy="12.1" r="1.9" /></svg>
+          Sing along
+        </button>
+        <button type="button" class="opt" id="save">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5v8.5M6.5 8.8L10 12.3l3.5-3.5M4 15.5h12" /></svg>
+          <span id="save-text">Save as audio file</span>
+        </button>
+      </div>
+
+      <section class="other" id="other" hidden aria-label="Another player">
+        <div class="other-copy">
+          <span class="other-app" id="other-app"></span>
+          <span class="other-title" id="other-title"></span>
+        </div>
+        <button type="button" class="icon small" id="other-toggle" aria-label="Play or pause the other player">
+          <svg class="i-play" viewBox="0 0 20 20" aria-hidden="true"><path class="solid" d="M7 4.6v10.8l9-5.4z" /></svg>
+          <svg class="i-pause" viewBox="0 0 20 20" aria-hidden="true"><path class="solid" d="M5.6 4.6h3.2v10.8H5.6zM11.2 4.6h3.2v10.8h-3.2z" /></svg>
+        </button>
+        <button type="button" class="icon small" id="other-next" aria-label="Next song in the other player">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path class="solid" d="M5 5.2v9.6l7-4.8z" /><path d="M14 5.5v9" /></svg>
+        </button>
+      </section>
+
+      <p class="notice" id="notice" role="status" aria-live="polite"></p>
+    </main>
+  </body>
+</html>

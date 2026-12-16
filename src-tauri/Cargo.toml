@@ -26,6 +26,8 @@ getrandom = "0.4.4"
 tauri-plugin-autostart = "2.7.0"
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-updater = "2.14.1"
+# Lofi with your mascot: the "Save as audio file" dialog.
+tauri-plugin-dialog = "2.9.0"
 # Watch with me: the YAMNet audio classifier's 1 x 1 convolutions (pure Rust SIMD matrix products).
 matrixmultiply = "0.3"
 

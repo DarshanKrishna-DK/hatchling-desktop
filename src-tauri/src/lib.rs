@@ -4,6 +4,7 @@
 mod config;
 mod hook;
 mod idle;
+mod lofi;
 mod watch;
 
 use config::Config;
@@ -377,12 +378,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let corner = MenuItem::with_id(app, "corner", "Move to the corner", true, None::<&str>)?;
     let update = MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Hatchling", true, None::<&str>)?;
+    let lofi_menu = lofi::tray_menu(app)?;
 
     let menu = Menu::with_items(
         app,
         &[
             &change,
             &pick,
+            &lofi_menu,
             &PredefinedMenuItem::separator(app)?,
             &watch,
             &sound,
@@ -476,6 +479,9 @@ fn on_menu(app: &AppHandle, id: &str) {
             app.exit(0);
         }
         other => {
+            if lofi::on_menu(app, other) {
+                return;
+            }
             if let Some(m) = other.strip_prefix("move:") {
                 if st.hidden.load(Ordering::SeqCst) {
                     show_pet(app);
@@ -661,6 +667,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             get_settings,
             set_mascot,
@@ -669,7 +676,13 @@ pub fn run() {
             play_move,
             set_watch,
             get_watch_status,
-            open_privacy_settings
+            open_privacy_settings,
+            lofi::lofi_player,
+            lofi::lofi_place,
+            lofi::lofi_pick_save_path,
+            lofi::lofi_write_wav,
+            lofi::media_watch,
+            lofi::media_control
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -700,6 +713,7 @@ pub fn run() {
             if let Some(win) = pet(&handle) {
                 let _ = win.show();
             }
+            lofi::setup(&handle);
             build_tray(&handle)?;
             start_hook(&handle);
             spawn_presence(&handle);
@@ -731,6 +745,7 @@ pub fn run() {
                         }
                         save_soon(app);
                     }
+                    lofi::pet_moved(app);
                 }
                 // Alt+F4 or Cmd+W on the mascot hides it for an hour, so the tray never sits there with no mascot.
                 WindowEvent::CloseRequested { api, .. } => {

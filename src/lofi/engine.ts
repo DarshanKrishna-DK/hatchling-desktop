@@ -1,0 +1,191 @@
+/**
+ * Live playback. One AudioContext, made on first play. Notes are scheduled about a second
+ * ahead from a slow timer (four times a second), never per sample. Pausing fades out and
+ * suspends the context, so a paused player uses no CPU at all.
+ */
+import { compose } from "./compose";
+import { Performance, type PerformOptions, type Sung } from "./perform";
+import { Master } from "./synth";
+import type { TrackRecipe } from "./tracks";
+
+export type EngineStatus = "stopped" | "playing" | "paused";
+
+/** How far ahead notes are scheduled, and how often the scheduler runs. */
+const HORIZON = 1.3;
+const TICK_MS = 250;
+/** The mix is band limited well below this, and a lower rate means less work per second. */
+const SAMPLE_RATE = 32000;
+/** Roughly what the tape delay and the limiter add between a note and the speaker. */
+const CHAIN_DELAY = 0.02;
+
+export interface EngineHooks {
+  onStatus?: (status: EngineStatus) => void;
+  onSung?: (note: Sung) => void;
+  /** The track played to its end. */
+  onEnded?: () => void;
+}
+
+export class LofiEngine {
+  private ctx: AudioContext | null = null;
+  private master: Master | null = null;
+  private out: GainNode | null = null;
+  private perf: Performance | null = null;
+  private timer = 0;
+  private suspendTimer = 0;
+  private volume = 0.7;
+  private hooks: EngineHooks;
+  private sing = true;
+  status: EngineStatus = "stopped";
+
+  constructor(hooks: EngineHooks = {}) {
+    this.hooks = hooks;
+  }
+
+  private ensure(): AudioContext {
+    if (this.ctx) return this.ctx;
+    const w = window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
+    const Ctor = w.AudioContext ?? w.webkitAudioContext;
+    if (!Ctor) throw new Error("Web Audio is not supported");
+    let ctx: AudioContext;
+    try {
+      ctx = new Ctor({ sampleRate: SAMPLE_RATE, latencyHint: "playback" });
+    } catch {
+      ctx = new Ctor({ latencyHint: "playback" });
+    }
+    this.ctx = ctx;
+    this.master = new Master(ctx);
+    this.out = ctx.createGain();
+    this.out.gain.value = 0;
+    this.master.output.connect(this.out).connect(ctx.destination);
+    return ctx;
+  }
+
+  private setStatus(s: EngineStatus) {
+    if (this.status === s) return;
+    this.status = s;
+    this.hooks.onStatus?.(s);
+  }
+
+  /** Volume 0 to 1, on a curve that feels even to the ear. */
+  private gainFor(v: number): number {
+    return Math.pow(Math.max(0, Math.min(1, v)), 1.8);
+  }
+
+  setVolume(v: number) {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.ctx && this.out && this.status === "playing") {
+      this.out.gain.setTargetAtTime(this.gainFor(this.volume), this.ctx.currentTime, 0.04);
+    }
+  }
+
+  /** Turn the mascot's singing on or off; it takes effect within a second. */
+  setSing(on: boolean) {
+    this.sing = on;
+    this.perf?.setSing(on);
+  }
+
+  /** Change the ambience of the track that is playing. */
+  setAmbience(choice: PerformOptions["ambience"]) {
+    this.perf?.setAmbience(choice);
+  }
+
+  /** Start a track from the top. Fades out whatever was playing. */
+  async play(recipe: TrackRecipe, opts: PerformOptions): Promise<void> {
+    const ctx = this.ensure();
+    window.clearTimeout(this.suspendTimer);
+    if (ctx.state !== "running") await ctx.resume();
+    const now = ctx.currentTime;
+    this.perf?.stop(now, 0.35);
+    this.sing = opts.sing;
+    const song = compose(recipe, { voiceCentre: opts.voice.centre });
+    const perf = new Performance(this.master!, song, opts, now + (this.perf ? 0.3 : 0.08));
+    perf.onSung = (s) => this.hooks.onSung?.(s);
+    this.perf = perf;
+    const g = this.out!.gain;
+    g.cancelScheduledValues(now);
+    g.setTargetAtTime(this.gainFor(this.volume), now, 0.05);
+    this.setStatus("playing");
+    this.tick();
+    window.clearInterval(this.timer);
+    this.timer = window.setInterval(() => this.tick(), TICK_MS);
+  }
+
+  private tick() {
+    const { ctx, perf } = this;
+    if (!ctx || !perf || this.status !== "playing") return;
+    perf.scheduleUntil(ctx.currentTime + HORIZON);
+    if (ctx.currentTime >= perf.end - 0.4) {
+      this.perf = null;
+      this.hooks.onEnded?.();
+    }
+  }
+
+  pause() {
+    const { ctx, out } = this;
+    if (!ctx || !out || this.status !== "playing") return;
+    window.clearInterval(this.timer);
+    out.gain.cancelScheduledValues(ctx.currentTime);
+    out.gain.setTargetAtTime(0, ctx.currentTime, 0.03);
+    this.setStatus("paused");
+    window.clearTimeout(this.suspendTimer);
+    this.suspendTimer = window.setTimeout(() => {
+      if (this.status !== "playing") void ctx.suspend();
+    }, 220);
+  }
+
+  async resume(): Promise<boolean> {
+    const { ctx, out } = this;
+    if (!ctx || !out || this.status !== "paused" || !this.perf) return false;
+    window.clearTimeout(this.suspendTimer);
+    await ctx.resume();
+    out.gain.cancelScheduledValues(ctx.currentTime);
+    out.gain.setTargetAtTime(this.gainFor(this.volume), ctx.currentTime, 0.06);
+    this.setStatus("playing");
+    this.tick();
+    window.clearInterval(this.timer);
+    this.timer = window.setInterval(() => this.tick(), TICK_MS);
+    return true;
+  }
+
+  /** Stop and go quiet. The next play starts a track from the top. */
+  stop() {
+    const { ctx, out } = this;
+    window.clearInterval(this.timer);
+    if (!ctx || !out) return;
+    this.perf?.stop(ctx.currentTime, 0.3);
+    this.perf = null;
+    out.gain.cancelScheduledValues(ctx.currentTime);
+    out.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
+    this.setStatus("stopped");
+    window.clearTimeout(this.suspendTimer);
+    this.suspendTimer = window.setTimeout(() => {
+      if (this.status !== "playing") void ctx.suspend();
+    }, 900);
+  }
+
+  /** The audio time that is coming out of the speaker right now. */
+  heardTime(): number {
+    const ctx = this.ctx;
+    if (!ctx) return 0;
+    const latency = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
+    return ctx.currentTime - Math.min(0.25, latency) - CHAIN_DELAY;
+  }
+
+  /** Where the music is: the beat being heard (a fraction), and the tempo. Null when nothing plays. */
+  clock(): { beat: number; bpm: number } | null {
+    if (this.status !== "playing" || !this.perf) return null;
+    return { beat: this.perf.beatAt(this.heardTime()), bpm: this.perf.song.bpm };
+  }
+
+  /** Seconds into the track, and its length. */
+  position(): { elapsed: number; total: number } {
+    const { ctx, perf } = this;
+    if (!ctx || !perf) return { elapsed: 0, total: 0 };
+    const total = perf.seconds;
+    return { elapsed: Math.max(0, Math.min(total, total - (perf.end - ctx.currentTime))), total };
+  }
+
+  get singing(): boolean {
+    return this.sing;
+  }
+}

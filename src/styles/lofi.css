@@ -1,0 +1,526 @@
+/* The lofi mini player: a small card that blooms out of the mascot. The window is transparent
+   and only as big as the card plus room for its shadow. Hatchling tokens, as in settings.css. */
+:root {
+  color-scheme: light;
+  --paper: #f0eeea;
+  --paper-deep: #e7e4de;
+  --card: #fbfaf8;
+  --ink: #111110;
+  --ink-soft: #2b2a28;
+  --muted: #66635d;
+  --faint: #8f8b84;
+  --line: #dcd8d0;
+  --line-soft: #e6e3dd;
+  --coral: #ff5a3c;
+  --coral-deep: #c73a1f;
+  --coral-tint: #ffe6df;
+  --green: #1f8a4c;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --font-display: "Instrument Serif", "Times New Roman", serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  background: transparent;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  color: var(--ink);
+  font: 400 13px/1.4 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end; /* the card hugs the mascot's side of the window */
+  padding: 12px 14px 16px;
+}
+body[data-place="below"] {
+  justify-content: flex-start;
+  padding: 16px 14px 12px;
+}
+[hidden] {
+  display: none !important;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- The card ---------- */
+.player {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  background: var(--card);
+  border: 1px solid var(--line-soft);
+  border-radius: 22px;
+  box-shadow:
+    0 1px 2px rgb(17 17 16 / 0.05),
+    0 10px 22px -12px rgb(17 17 16 / 0.3);
+  transform-origin: 50% calc(100% + 40px); /* the mascot's head */
+  opacity: 0;
+  transform: scale(0.82) translateY(14px);
+}
+.player[data-place="below"] {
+  transform-origin: 50% -40px;
+  transform: scale(0.82) translateY(-14px);
+}
+.player:focus {
+  outline: none;
+}
+/* A small tail towards the mascot. */
+.player::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  background: var(--card);
+  border-right: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+  border-radius: 0 0 3px 0;
+  transform: translateX(-50%) rotate(45deg);
+}
+.player[data-place="below"]::after {
+  bottom: auto;
+  top: -6px;
+  transform: translateX(-50%) rotate(225deg);
+}
+.player.open {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 260ms var(--ease),
+    transform 460ms var(--ease);
+}
+.player.closing {
+  opacity: 0;
+  transform: scale(0.9) translateY(8px);
+  transition:
+    opacity 150ms var(--ease),
+    transform 180ms var(--ease);
+}
+.player[data-place="below"].closing {
+  transform: scale(0.9) translateY(-8px);
+}
+/* The rows follow the card in, one after the other. */
+.player > * {
+  opacity: 0;
+  transform: translateY(6px);
+}
+.player.open > * {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 320ms var(--ease) calc(60ms + var(--i, 0) * 36ms),
+    transform 420ms var(--ease) calc(60ms + var(--i, 0) * 36ms);
+}
+.player > :nth-child(2) {
+  --i: 1;
+}
+.player > :nth-child(3) {
+  --i: 2;
+}
+.player > :nth-child(4) {
+  --i: 3;
+}
+.player > :nth-child(5) {
+  --i: 4;
+}
+.player > :nth-child(6) {
+  --i: 5;
+}
+.player > :nth-child(n + 7) {
+  --i: 6;
+}
+
+/* ---------- Head and title ---------- */
+.head,
+.title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.title-row {
+  margin-top: -8px;
+}
+.eyebrow {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--muted);
+}
+.title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 26px/1.15 var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+/* ---------- Buttons ---------- */
+button {
+  -webkit-appearance: none;
+  appearance: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+button:focus-visible,
+input[type="range"]:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 2px;
+}
+svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+svg .solid {
+  fill: currentColor;
+  stroke-width: 1.2;
+}
+.icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  transition:
+    background-color 180ms var(--ease),
+    border-color 180ms var(--ease),
+    color 180ms var(--ease),
+    transform 180ms var(--ease);
+}
+.icon:hover {
+  background: var(--paper);
+  border-color: #c9c4ba;
+}
+.icon:active {
+  transform: scale(0.94);
+}
+.icon.ghost {
+  width: 26px;
+  height: 26px;
+  margin-right: -4px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.icon.ghost:hover {
+  background: var(--paper);
+  color: var(--ink);
+}
+.icon.ghost svg {
+  width: 16px;
+  height: 16px;
+}
+.icon.small {
+  width: 28px;
+  height: 28px;
+}
+.icon.small svg {
+  width: 15px;
+  height: 15px;
+}
+.icon.play {
+  width: 42px;
+  height: 42px;
+  color: #fff;
+  background: var(--ink);
+  border-color: var(--ink);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.12),
+    0 6px 14px -8px rgb(17 17 16 / 0.5);
+}
+.icon.play:hover {
+  background: var(--ink-soft);
+  border-color: var(--ink-soft);
+}
+.icon.play svg {
+  width: 20px;
+  height: 20px;
+}
+/* Play and pause swap inside the same button. */
+.i-play,
+.i-pause {
+  grid-area: 1 / 1;
+  transition:
+    opacity 200ms var(--ease),
+    transform 260ms var(--ease);
+}
+.i-pause,
+[data-playing="true"] > .i-play {
+  opacity: 0;
+  transform: scale(0.6) rotate(-30deg);
+}
+[data-playing="true"] > .i-pause {
+  opacity: 1;
+  transform: none;
+}
+.like {
+  border-color: transparent;
+  background: transparent;
+  color: var(--faint);
+}
+.like:hover {
+  color: var(--coral-deep);
+  background: var(--coral-tint);
+  border-color: var(--coral-tint);
+}
+.like[aria-pressed="true"] {
+  color: var(--coral);
+}
+.like[aria-pressed="true"] path {
+  fill: currentColor;
+}
+.like[aria-pressed="true"] svg {
+  animation: pop 420ms var(--ease);
+}
+@keyframes pop {
+  0% {
+    transform: scale(0.7);
+  }
+  55% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* ---------- Progress ---------- */
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bar {
+  flex: 1;
+  height: 4px;
+  overflow: hidden;
+  background: var(--paper-deep);
+  border-radius: 999px;
+}
+.fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--ink);
+  border-radius: 999px;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  transition: transform 500ms linear;
+}
+.player[data-saving="true"] .fill {
+  background: var(--coral);
+}
+.time {
+  flex: none;
+  min-width: 68px;
+  text-align: right;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* ---------- Transport and volume ---------- */
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.volume {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: 8px;
+  color: var(--muted);
+}
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  border-radius: 999px;
+  cursor: pointer;
+  --fill: 60%;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--ink) var(--fill), var(--paper-deep) var(--fill));
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgb(17 17 16 / 0.25);
+  transition: transform 180ms var(--ease);
+}
+input[type="range"]:hover::-webkit-slider-thumb,
+input[type="range"]:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+/* ---------- Moods ---------- */
+.moods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.mood {
+  height: 25px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  white-space: nowrap;
+  transition:
+    background-color 180ms var(--ease),
+    border-color 180ms var(--ease),
+    color 180ms var(--ease),
+    transform 180ms var(--ease);
+}
+.mood:hover {
+  border-color: var(--coral);
+  background: var(--coral-tint);
+}
+.mood:active {
+  transform: translateY(1px);
+}
+.mood[aria-checked="true"] {
+  color: #fff;
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+/* ---------- Options ---------- */
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 2px;
+  margin: -2px -6px 0;
+}
+.opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  transition:
+    background-color 180ms var(--ease),
+    color 180ms var(--ease);
+}
+.opt svg {
+  width: 15px;
+  height: 15px;
+}
+.opt:hover {
+  color: var(--ink);
+  background: var(--paper);
+}
+.opt[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.opt[aria-pressed="true"] svg {
+  color: var(--coral);
+}
+.opt:disabled {
+  cursor: progress;
+  color: var(--coral-deep);
+}
+
+/* ---------- Another player ---------- */
+.other {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 8px 12px;
+  background: var(--paper);
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+}
+.other-copy {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+}
+.other-app {
+  font-size: 11px;
+  color: var(--muted);
+}
+.other-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.notice {
+  margin: 0;
+  font-size: 12px;
+  color: var(--green);
+}
+.notice:empty {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

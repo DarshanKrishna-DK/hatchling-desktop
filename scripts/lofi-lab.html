@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Hatchling lofi lab</title>
+  </head>
+  <body>
+    <!-- Tuning bench for the lofi engine. Open through the Vite dev server; driven by scripts/lofi-render.mjs. -->
+    <script type="module">
+      import { compose } from "/src/lofi/compose.ts";
+      import { encodeWav, renderSong } from "/src/lofi/render.ts";
+      import { TRACKS, trackById } from "/src/lofi/tracks.ts";
+      import { DEFAULT_VOICE, voiceFor } from "/src/lofi/voice.ts";
+
+      const PARTS = ["keys", "pad", "bass", "drums", "melody", "lead"];
+
+      window.lab = {
+        tracks: TRACKS.map((t) => ({ id: t.id, name: t.name, mood: t.mood, tempo: t.tempo, key: `${t.key} ${t.mode}`, gain: t.gain })),
+        /** A short description of what the composer wrote, for checking by eye. */
+        describe(id) {
+          const song = compose(trackById(id), { voiceCentre: DEFAULT_VOICE.centre });
+          return {
+            bars: song.bars,
+            seconds: (song.beats * 60) / song.bpm,
+            form: song.sections.map((s) => s.kind).join(" "),
+            counts: Object.fromEntries(PARTS.map((p) => [p, song[p].length])),
+            melody: song.melody.slice(0, 24).map((n) => `${n.t.toFixed(2)}:${n.midi}:${n.syl}${n.glide ? ">" + n.glide : ""}${n.legato ? "~" : ""}`),
+            keys: song.keys.slice(0, 16).map((n) => `${n.t.toFixed(2)}:${n.midi}`),
+            bass: song.bass.slice(0, 12).map((n) => `${n.t.toFixed(2)}:${n.midi}`),
+          };
+        },
+        /**
+         * Render a track and post the WAV to `post`. Options: sing (default true), ambience,
+         * solo (a list of parts to keep), bars (render only the first bars), gain (override the trim),
+         * voice (a mascot like object, to try other voices).
+         */
+        async render(id, o = {}) {
+          const recipe = { ...trackById(id) };
+          if (typeof o.gain === "number") recipe.gain = o.gain;
+          if (o.patch) Object.assign(recipe, o.patch);
+          const voice = o.voice ? voiceFor(o.voice) : DEFAULT_VOICE;
+          const song = compose(recipe, { voiceCentre: voice.centre });
+          if (o.solo) for (const p of PARTS) if (!o.solo.includes(p)) song[p] = [];
+          if (o.bars) {
+            const beats = o.bars * 4;
+            for (const p of PARTS) song[p] = song[p].filter((e) => e.t < beats);
+            song.beats = beats;
+          }
+          const t0 = performance.now();
+          const audio = await renderSong(song, { sing: o.sing !== false, ambience: o.ambience ?? "track", voice }, undefined, o.chunk, o.raw === true);
+          const ms = performance.now() - t0;
+          const wav = encodeWav(audio);
+          if (o.post) await fetch(o.post, { method: "POST", body: wav });
+          return { seconds: audio.seconds, renderMs: Math.round(ms), bytes: wav.length };
+        },
+      };
+      window.labReady = true;
+    </script>
+  </body>
+</html>
