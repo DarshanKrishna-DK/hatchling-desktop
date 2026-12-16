@@ -12,15 +12,42 @@ export function pitchClass(name: string): number {
 
 export const midiToHz = (midi: number) => 440 * Math.pow(2, (midi - 69) / 12);
 
-export type Mode = "major" | "minor";
+export type Mode = "major" | "minor" | "dorian" | "mixolydian" | "lydian";
 
-/** The five note scales melodies are sung from. */
+/** Modes with a minor third: their home chord is minor. */
+export const isMinorMode = (mode: Mode) => mode === "minor" || mode === "dorian";
+
+/** The five note scales melodies are sung from. Each sits inside its mode, so it never clashes. */
 export const PENTATONIC: Record<Mode, number[]> = {
   major: [0, 2, 4, 7, 9],
   minor: [0, 3, 5, 7, 10],
+  dorian: [0, 3, 5, 7, 10],
+  mixolydian: [0, 2, 4, 7, 9],
+  lydian: [0, 2, 4, 7, 9],
 };
 
+/** The seven note scale of each mode, for stepwise tunes and walking lines. */
+export const DIATONIC: Record<Mode, number[]> = {
+  major: [0, 2, 4, 5, 7, 9, 11],
+  minor: [0, 2, 3, 5, 7, 8, 10],
+  dorian: [0, 2, 3, 5, 7, 9, 10],
+  mixolydian: [0, 2, 4, 5, 7, 9, 10],
+  lydian: [0, 2, 4, 6, 7, 9, 11],
+};
+
+/** The home chord of a mode, as a roman numeral token. */
+export const homeChord = (mode: Mode): string => (isMinorMode(mode) ? "i9" : mode === "mixolydian" ? "I9" : "Imaj9");
+
 const QUALITY: Record<string, number[]> = {
+  tri: [0, 4, 7],
+  mtri: [0, 3, 7],
+  sus2: [0, 2, 7],
+  sus4: [0, 5, 7],
+  madd9: [0, 3, 7, 14],
+  m69: [0, 3, 7, 9, 14],
+  "7sus": [0, 5, 7, 10],
+  "7#9": [0, 4, 7, 10, 15],
+  dim: [0, 3, 6],
   maj7: [0, 4, 7, 11],
   maj9: [0, 4, 7, 11, 14],
   "6": [0, 4, 7, 9],
@@ -49,17 +76,20 @@ export interface Chord {
   root: number;
   /** Intervals above the root in semitones (the 9th is 14, the 13th is 21). */
   intervals: number[];
+  /** The bass note's pitch class when it is not the root ("Itri/3" puts the third in the bass). */
+  bass?: number;
 }
 
 /**
  * Read a chord written as a roman numeral against the major scale of the key:
  * "Imaj9", "ii9", "V13", "bVIImaj7", "iv6", "iiø", "vii°". Lower case is minor.
- * A bare numeral is a seventh chord (I is maj7, ii is m7).
+ * A bare numeral is a seventh chord (I is maj7, ii is m7); "tri" is a plain triad ("Itri",
+ * "vitri"). "/3", "/5" or "/7" at the end puts that chord note in the bass.
  */
 export function parseChord(token: string, tonic: number): Chord {
-  const m = /^([b#]*)([ivIV]+)(.*)$/.exec(token.trim());
+  const m = /^([b#]*)([ivIV]+)([^/]*)(?:\/([357]))?$/.exec(token.trim());
   if (!m) throw new Error(`Cannot read the chord "${token}".`);
-  const [, acc, numeral, rest] = m;
+  const [, acc, numeral, rest, slash] = m;
   const degree = ROMAN[numeral.toLowerCase()];
   if (degree === undefined) throw new Error(`Cannot read the chord "${token}".`);
   let root = tonic + degree;
@@ -69,14 +99,21 @@ export function parseChord(token: string, tonic: number): Chord {
   if (minor) {
     if (rest === "" || rest === "7") quality = "m7";
     else if (rest === "ø" || rest === "m7b5") quality = "m7b5";
-    else if (rest === "°" || rest === "dim") quality = "dim7";
+    else if (rest === "°" || rest === "dim7") quality = "dim7";
+    else if (rest === "dim" || rest.startsWith("sus")) quality = rest;
     else quality = `m${rest}`;
   } else {
     quality = rest === "" ? "maj7" : rest;
   }
   const intervals = QUALITY[quality];
   if (!intervals) throw new Error(`Unknown chord quality in "${token}".`);
-  return { name: token, root: ((root % 12) + 12) % 12, intervals };
+  const pc = ((root % 12) + 12) % 12;
+  const chord: Chord = { name: token, root: pc, intervals };
+  if (slash) {
+    const at = slash === "3" ? intervals[1] : slash === "5" ? intervals[2] : intervals[3];
+    if (at !== undefined) chord.bass = (pc + at) % 12;
+  }
+  return chord;
 }
 
 /** The pitch classes of a chord. */
@@ -129,7 +166,7 @@ export function voiceChord(chord: Chord, prev: number[] | null, centre = 60): nu
 
 /** The bass note for a chord: its root, in the octave nearest to the note before. */
 export function bassNote(chord: Chord, prev: number | null): number {
-  let n = 24 + chord.root; // C1 to B1
+  let n = 24 + (chord.bass ?? chord.root); // C1 to B1
   // From A1 (55 Hz) up: lower than that and small speakers lose the note.
   while (n < 33) n += 12;
   if (prev !== null && n + 12 <= 47 && Math.abs(n + 12 - prev) < Math.abs(n - prev)) n += 12;
