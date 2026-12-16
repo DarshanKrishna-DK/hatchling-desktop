@@ -1,4 +1,5 @@
 // Copied from the Hatchling web app (src/lib/audio/recipes.ts) so the desktop mascot sounds the same.
+// The eating sounds at the end (chomp, chew, gulp, spit, cough, bloom) are for Feed me on the desktop.
 /**
  * Procedural sound recipes, synthesised with Web Audio (no audio files).
  *
@@ -22,6 +23,12 @@ export const SFX_NAMES = [
   "click",
   "success",
   "error",
+  "chomp",
+  "chew",
+  "gulp",
+  "spit",
+  "cough",
+  "bloom",
 ] as const;
 export type SfxName = (typeof SFX_NAMES)[number];
 
@@ -267,6 +274,79 @@ export const RECIPES: Record<SfxName, (v: Voice) => void> = {
       const lp = filter(v, "lowpass", 1400, 0.8, g);
       const o = osc(v, "triangle", midi(n), t, 0.26, lp);
       o.frequency.linearRampToValueAtTime(midi(n) * 0.97 * v.pitch, t + 0.22);
+    });
+  },
+
+  /** A big soft bite: a low thump that drops in pitch, with a papery crunch on top. */
+  chomp(v) {
+    const t = v.t0;
+    const body = env(v, t, 0.6, 0.003, 0.13);
+    const lp = filter(v, "lowpass", 900, 0.8, body);
+    const o = osc(v, "sine", 300, t, 0.16, lp);
+    o.frequency.exponentialRampToValueAtTime(95 * v.pitch, t + 0.11);
+    const crunch = env(v, t + 0.004, 0.26, 0.002, 0.07);
+    const bp = filter(v, "bandpass", 1500, 0.9, crunch);
+    noise(v, t, 0.09, bp);
+    tick(v, t + 0.03, 2600, 0.1, 0.02);
+  },
+
+  /** One small chew: a muffled, rounder bite. */
+  chew(v) {
+    const t = v.t0;
+    const body = env(v, t, 0.3, 0.004, 0.08);
+    const lp = filter(v, "lowpass", 700, 0.7, body);
+    const o = osc(v, "sine", 230, t, 0.1, lp);
+    o.frequency.exponentialRampToValueAtTime(130 * v.pitch, t + 0.07);
+    const crunch = env(v, t, 0.1, 0.002, 0.04);
+    const bp = filter(v, "bandpass", 1100, 1.1, crunch);
+    noise(v, t, 0.05, bp);
+  },
+
+  /** A swallow: a round note that dips and bobs back up. */
+  gulp(v) {
+    const t = v.t0;
+    const g = env(v, t, 0.42, 0.012, 0.2);
+    const lp = filter(v, "lowpass", 1300, 0.9, g);
+    const o = osc(v, "sine", 380, t, 0.24, lp);
+    o.frequency.exponentialRampToValueAtTime(150 * v.pitch, t + 0.09);
+    o.frequency.exponentialRampToValueAtTime(520 * v.pitch, t + 0.19);
+  },
+
+  /** Handing something back: a quick puff of air and a bright pop. */
+  spit(v) {
+    const t = v.t0;
+    const air = env(v, t, 0.22, 0.004, 0.09);
+    const bp = filter(v, "bandpass", 900, 1.2, air);
+    bp.frequency.exponentialRampToValueAtTime(2600 * v.pitch, t + 0.07);
+    noise(v, t, 0.1, bp);
+    const g = env(v, t + 0.035, 0.5, 0.002, 0.12);
+    const o = osc(v, "sine", 420, t + 0.035, 0.14, g);
+    o.frequency.exponentialRampToValueAtTime(1400 * v.pitch, t + 0.08);
+    o.frequency.exponentialRampToValueAtTime(980 * v.pitch, t + 0.15);
+    const send = v.ctx.createGain();
+    send.gain.setValueAtTime(0.3, t);
+    g.connect(send);
+    send.connect(v.wet);
+  },
+
+  /** Two small coughs: short breathy bursts with a little voice under them. */
+  cough(v) {
+    [0, 0.17].forEach((dt, i) => {
+      const t = v.t0 + dt;
+      const air = env(v, t, i ? 0.24 : 0.32, 0.003, 0.07);
+      const bp = filter(v, "bandpass", i ? 1250 : 1050, 1.4, air);
+      noise(v, t, 0.08, bp);
+      const voice = env(v, t, 0.2, 0.004, 0.07);
+      const lp = filter(v, "lowpass", 800, 0.8, voice);
+      const o = osc(v, "triangle", i ? 250 : 290, t, 0.09, lp);
+      o.frequency.exponentialRampToValueAtTime(170 * v.pitch, t + 0.07);
+    });
+  },
+
+  /** The ring opening: a quick run of soft bells going up. */
+  bloom(v) {
+    [72, 76, 79, 81, 84].forEach((n, i) => {
+      bell(v, v.t0 + i * 0.038, midi(n), 0.11, 0.42, 2.0, 0.8, 0.6);
     });
   },
 };

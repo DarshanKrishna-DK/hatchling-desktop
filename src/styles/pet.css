@@ -14,11 +14,18 @@ body {
   user-select: none;
   -webkit-user-select: none;
 }
+/* The mascot's box. On Windows the window is bigger than the box and --ox/--oy say where the
+   box sits in it (see feeding.rs); elsewhere they are 0 until the mascot is fed. */
 .stage {
-  height: 100%;
+  position: absolute;
+  left: var(--ox, 0px);
+  top: var(--oy, 0px);
+  width: 180px;
+  height: 220px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  z-index: 2;
 }
 hatchling-mascot {
   cursor: grab;
@@ -27,4 +34,14 @@ hatchling-mascot {
 }
 hatchling-mascot:active {
   cursor: grabbing;
+}
+
+/* The 3D picture leaves empty room under the mascot's feet, so the badge strip below it floated
+   about 20 px away. Lift the badge to sit just under the feet (and keep the small hover lift). */
+hatchling-mascot::part(badge) {
+  transform: translateY(-16px);
+}
+hatchling-mascot::part(badge):hover,
+hatchling-mascot::part(badge):focus-visible {
+  transform: translateY(-17px);
 }

@@ -621,6 +621,139 @@ input[type="text"]:disabled {
   color: var(--faint);
 }
 
+/* ---------- Feed me ---------- */
+.feed .switch-row {
+  margin: 12px 0 0;
+}
+.feed .switch-row:has(.switch[aria-checked="true"]) {
+  background: #fff;
+  border-color: var(--line);
+}
+.feed .privacy {
+  margin-top: 12px;
+}
+.note.tight {
+  margin-top: 8px;
+}
+/* Two choices side by side; the chosen one is filled. */
+.seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 4px;
+  background: var(--paper);
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+}
+.seg-item {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 34px;
+  padding: 0 10px;
+  font: 500 13px/1 var(--font-sans);
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background-color 220ms var(--ease),
+    border-color 220ms var(--ease),
+    color 220ms var(--ease),
+    box-shadow 220ms var(--ease);
+}
+.seg-item:hover {
+  color: var(--ink);
+}
+.seg-item[aria-checked="true"] {
+  color: var(--ink);
+  font-weight: 600;
+  background: #fff;
+  border-color: var(--line);
+  box-shadow: 0 1px 2px rgb(17 17 16 / 0.06);
+}
+.seg-item:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 2px;
+}
+.folder-row,
+.keys-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.folder-path {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* Long paths keep their end, the part that says which folder it is. */
+  direction: rtl;
+  text-align: left;
+  font-size: 12px;
+  color: var(--ink-soft);
+  background: var(--paper);
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+}
+.keys-field {
+  margin-top: 10px;
+}
+.keys {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+}
+kbd {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 9px;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  font: 600 12px/1 var(--font-sans);
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 8px;
+}
+.keys-wait {
+  font-size: 13px;
+  color: var(--coral-deep);
+  animation: keys-wait 1.4s ease-in-out infinite;
+}
+@keyframes keys-wait {
+  50% {
+    opacity: 0.45;
+  }
+}
+.status.one {
+  min-height: 0;
+  margin-top: 6px;
+}
+.status.one:empty {
+  display: none;
+}
+/* A long folder path is cut short; it never widens the card. */
+.feed,
+.feed .field {
+  min-width: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

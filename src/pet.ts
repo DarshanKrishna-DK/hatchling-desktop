@@ -15,11 +15,23 @@
  * the pointer over the mascot). Otherwise it is stepped by hand at a low frame rate, and it
  * stops completely when hidden or when motion is reduced. A held frame is the last frame the
  * stage drew with renderFrame(), so it keeps whatever post-processing the stage draws with.
+ *
+ * Feed me: drop files on the mascot and it eats them, offers a ring of things to do with them
+ * and hands back the result (see feed.ts). While it is being fed, the life above waits.
+ *
+ * The box: the mascot lives in a box of 180 by 220. On Windows the window is bigger than the
+ * box (the room the ring needs) and is cut down to the box with a window region; elsewhere the
+ * window is the box and grows while feeding. Positions in this file are of the box, not of the
+ * window: use boxPos() and setBoxPos().
  */
 import "get-hatchling/element";
+import "@fontsource-variable/inter";
 import "./styles/pet.css";
+import "./styles/feed.css";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
+import { initFeed } from "./feed";
 import { GUNDU_JSON } from "./gundu";
 import { getSettings, LOOPS, prefersReducedMotion, routeLinksToBrowser, type MascotEl, type Settings } from "./shared";
 import { createSfx, type SfxName } from "./sfx/sfx";
@@ -44,6 +56,36 @@ let lofi: LofiHandle | null = null;
 /** Watch with me: off, watching a video, protesting a pause, or napping after giving up. */
 type WatchPhase = "off" | "watching" | "protest" | "asleep";
 let watchPhase: WatchPhase = "off";
+
+/** True from the moment files are fed until the result card is gone. */
+let feeding = false;
+
+// ---------- The box inside the window ----------
+
+const BOX = { width: 180, height: 220 };
+/** Where the box sits inside the window, in logical pixels (see the note at the top). */
+const off = { x: 0, y: 0 };
+const dpr = () => window.devicePixelRatio || 1;
+
+function setOffset(x: number, y: number) {
+  off.x = x;
+  off.y = y;
+  const root = document.documentElement.style;
+  root.setProperty("--ox", `${x}px`);
+  root.setProperty("--oy", `${y}px`);
+}
+
+/** The corner of the mascot's box on screen, in physical pixels. */
+async function boxPos() {
+  const p = await win.outerPosition();
+  return { x: p.x + Math.round(off.x * dpr()), y: p.y + Math.round(off.y * dpr()) };
+}
+
+function setBoxPos(x: number, y: number) {
+  return win.setPosition(new PhysicalPosition(Math.round(x - off.x * dpr()), Math.round(y - off.y * dpr())));
+}
+
+const boxSize = () => ({ width: Math.round(BOX.width * dpr()), height: Math.round(BOX.height * dpr()) });
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
 const easeInOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
@@ -184,7 +226,7 @@ const restState = () => (watchPhase === "watching" ? "watch" : watchPhase === "p
 
 /** Play a move. `quiet` skips the sound (used for the mascot's own idle moves). */
 function doMove(name: string, quiet = false) {
-  if (hidden) return;
+  if (hidden || feeding) return;
   if (name === "walk") return void walk();
   if (name === "sleep") return goToSleep();
   if (asleep) asleep = false;
@@ -220,7 +262,8 @@ function wake() {
     // It nodded off in the middle of the screen during a pause: walk home after the hello.
     window.setTimeout(async () => {
       if (asleep || watchPhase !== "off" || walking || dragging) return;
-      if (!mayWalk()) await win.setPosition(new PhysicalPosition(back.x, back.y)).catch(() => {});
+      if (feeding) return;
+      if (!mayWalk()) await setBoxPos(back.x, back.y).catch(() => {});
       else await walkTo(back.x, { targetY: back.y });
     }, 1700);
   }
@@ -256,12 +299,12 @@ function turn(to: number, ms = 380, isCancelled: () => boolean = () => false) {
  */
 async function walkTo(targetX: number, opts: { targetY?: number; endFacing?: number; whoosh?: boolean } = {}): Promise<boolean> {
   walking?.cancel();
-  const [pos, mon] = await Promise.all([win.outerPosition(), currentMonitor()]);
+  const [pos, mon] = await Promise.all([boxPos(), currentMonitor()]);
   const f = mon?.scaleFactor ?? 1;
   const travel = targetX - pos.x;
   const travelY = (opts.targetY ?? pos.y) - pos.y;
   if (Math.abs(travel) < 12 * f) {
-    if (travelY) await win.setPosition(new PhysicalPosition(targetX, pos.y + travelY)).catch(() => {});
+    if (travelY) await setBoxPos(targetX, pos.y + travelY).catch(() => {});
     await turn(opts.endFacing ?? 0);
     return true;
   }
@@ -289,7 +332,7 @@ async function walkTo(targetX: number, opts: { targetY?: number; endFacing?: num
       const y = Math.round(pos.y + travelY * e);
       if (!pending) {
         pending = true;
-        void win.setPosition(new PhysicalPosition(x, y)).finally(() => (pending = false));
+        void setBoxPos(x, y).finally(() => (pending = false));
       }
       if (t < 1) raf = requestAnimationFrame(step);
       else resolve();
@@ -298,7 +341,7 @@ async function walkTo(targetX: number, opts: { targetY?: number; endFacing?: num
   });
   cancelAnimationFrame(raf);
   const wasCancelled = cancelled;
-  if (!wasCancelled) await win.setPosition(new PhysicalPosition(targetX, pos.y + travelY)).catch(() => {});
+  if (!wasCancelled) await setBoxPos(targetX, pos.y + travelY).catch(() => {});
   cancelled = false; // let the turn back finish
   if (!asleep && walking === me) setState(restState());
   await turn(opts.endFacing ?? 0);
@@ -309,8 +352,9 @@ async function walkTo(targetX: number, opts: { targetY?: number; endFacing?: num
 
 /** The mascot's own short stroll along the edge. */
 async function walk() {
-  if (walking || asleep || hidden || reduced || watchPhase !== "off") return;
-  const [pos, size, mon] = await Promise.all([win.outerPosition(), win.outerSize(), currentMonitor()]);
+  if (walking || asleep || hidden || reduced || feeding || watchPhase !== "off") return;
+  const [pos, mon] = await Promise.all([boxPos(), currentMonitor()]);
+  const size = boxSize();
   if (!mon) return;
   const f = mon.scaleFactor;
   const minX = mon.workArea.position.x;
@@ -342,7 +386,8 @@ const mayWalk = () => !calm && !reduced;
 const BODY_ONLY = new Set(["dance", "clap", "cheer", "celebrate", "bounce"]);
 
 async function screenGeometry() {
-  const [pos, size, mon] = await Promise.all([win.outerPosition(), win.outerSize(), currentMonitor()]);
+  const [pos, mon] = await Promise.all([boxPos(), currentMonitor()]);
+  const size = boxSize();
   if (!mon) return null;
   const wa = mon.workArea;
   return {
@@ -403,7 +448,7 @@ async function startWatching() {
   seat = after?.seat ?? { x: g.pos.x, y: g.bottomY };
   // Settle in the seat at the bottom edge (it usually sits there already).
   if (Math.abs(g.pos.y - seat.y) > 2 || Math.abs(g.pos.x - seat.x) > 8) {
-    if (!mayWalk()) await win.setPosition(new PhysicalPosition(seat.x, seat.y)).catch(() => {});
+    if (!mayWalk()) await setBoxPos(seat.x, seat.y).catch(() => {});
     else await walkTo(seat.x, { targetY: seat.y });
   }
   if (gen !== watchGen) return;
@@ -458,7 +503,7 @@ async function backToSeat(gen: number) {
   if (!g || gen !== watchGen) return;
   if (Math.abs(g.pos.x - seat.x) <= 8 && Math.abs(g.pos.y - seat.y) <= 8) return;
   if (mayWalk()) await walkTo(seat.x, { targetY: seat.y });
-  else await win.setPosition(new PhysicalPosition(seat.x, seat.y)).catch(() => {});
+  else await setBoxPos(seat.x, seat.y).catch(() => {});
 }
 
 async function onResume() {
@@ -530,7 +575,7 @@ async function stopWatching() {
     const g = await screenGeometry();
     if (g && (Math.abs(g.pos.x - back.x) > 8 || Math.abs(g.pos.y - back.y) > 8)) {
       if (mayWalk()) await walkTo(back.x, { targetY: back.y });
-      else await win.setPosition(new PhysicalPosition(back.x, back.y)).catch(() => {});
+      else await setBoxPos(back.x, back.y).catch(() => {});
     }
   }
   if (gen === watchGen) {
@@ -543,8 +588,16 @@ type WatchMsg =
   | { event: "start" | "pause" | "resume" | "giveUp" | "wake" | "stop"; title?: string; app?: string }
   | ({ event: "react" } & Reaction);
 
+/** Watch events that arrived while the mascot was being fed; they play once it is done. */
+let heldWatch: WatchMsg[] = [];
+
 function onWatch(m: WatchMsg) {
   if (hidden && m.event !== "stop") return;
+  if (feeding) {
+    // Reactions to a scene are not worth keeping for later; the rest are.
+    if (m.event !== "react") heldWatch.push(m);
+    return;
+  }
   switch (m.event) {
     case "start":
       return void startWatching();
@@ -575,7 +628,7 @@ function scheduleLife() {
 
 function lifeTick() {
   scheduleLife();
-  if (asleep || hidden || walking || reduced || dragging || watchPhase !== "off") return;
+  if (asleep || hidden || walking || reduced || dragging || feeding || watchPhase !== "off") return;
   const r = Math.random();
   if (calm) return doMove(r < 0.6 ? "look" : "wink", true);
   if (r < 0.38) doMove("look", true);
@@ -591,7 +644,7 @@ let dragging = false;
 
 el.addEventListener("pointerdown", (ev) => {
   const e = ev as PointerEvent;
-  if (e.button !== 0) return;
+  if (e.button !== 0 || feeding) return;
   if (e.composedPath().some((n) => n instanceof HTMLAnchorElement)) return; // the badge is a link
   down = { x: e.screenX, y: e.screenY };
   dragging = false;
@@ -608,7 +661,7 @@ window.addEventListener("pointermove", (e) => {
       dragging = false;
       // Dropped somewhere new while watching: that is the new seat.
       if (watchPhase === "watching" && seat) {
-        const p = await win.outerPosition();
+        const p = await boxPos();
         seat = { x: p.x, y: p.y };
       }
     });
@@ -616,7 +669,7 @@ window.addEventListener("pointermove", (e) => {
 });
 
 window.addEventListener("pointerup", () => {
-  if (down && !dragging) {
+  if (down && !dragging && !feeding) {
     if (watchPhase === "protest") doMove("angry", true);
     else if (watchPhase === "watching") doMove("shy", true);
     else if (asleep) wake();
@@ -706,12 +759,48 @@ matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => 
   bump(300);
 });
 
+// ---------- Feed me ----------
+
+const feed = initFeed({
+  el,
+  win,
+  stage,
+  bump,
+  sound,
+  play: (name) => setState(name),
+  flags: () => ({ calm, reduced, hidden }),
+  boxPos,
+  setBoxPos,
+  setOffset,
+  begin() {
+    feeding = true;
+    walking?.cancel();
+    asleep = false;
+    reacting = null;
+    window.clearTimeout(reactTimer);
+    window.clearTimeout(returnTimer);
+  },
+  end() {
+    feeding = false;
+    setState(restState());
+    bump(1200);
+    scheduleLife();
+    // Catch up with the video: only the last word matters, apart from a start before it.
+    const held = heldWatch;
+    heldWatch = [];
+    for (const m of held) onWatch(m);
+  },
+});
+
 async function main() {
+  // Where the box sits inside the window (fixed on Windows; it changes with the stage elsewhere).
+  const [ox, oy] = await invoke<[number, number]>("feed_stage", { mode: "box" });
+  setOffset(ox, oy);
   applySettings(await getSettings(), true);
   lofi = startLofi({
     el,
     zoom: ZOOM,
-    free: () => !asleep && !hidden && !walking && !dragging && watchPhase === "off",
+    free: () => !asleep && !hidden && !walking && !dragging && !feeding && watchPhase === "off",
     calm: () => calm,
     reduced: () => reduced,
     asleep: () => asleep,
@@ -730,6 +819,7 @@ async function main() {
     hidden = !e.payload;
     if (hidden) {
       walking?.cancel();
+      feed.abandon();
       setMode("off");
     } else {
       bump(1500);
@@ -739,11 +829,12 @@ async function main() {
     const { idle, near, moved } = e.payload;
     // Watching a film means no keyboard or mouse for a long time; that is not being away.
     // While watching along, only playback puts it to sleep or wakes it.
-    if (watchPhase !== "off") return;
+    if (watchPhase !== "off" || feeding) return;
     if (asleep && near && moved) return wake();
     if (idle && !asleep) return goToSleep();
     if (near && !asleep) breathe(LOW_HOLD_AWAKE);
   });
+  await feed.listen();
 }
 
 void main();

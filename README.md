@@ -59,6 +59,8 @@ More detail, with sources, is in [docs/distribution.md](docs/distribution.md).
 | Drag it | Moves, and stays where you drop it |
 | Leave the computer for 10 minutes | Falls asleep |
 | Move the mouse near it while it sleeps | Wakes up and says hello |
+| Drop files or a folder on it | Eats them and shows what it can do with them (see Feed me below) |
+| Press Ctrl + Alt + H | Comes over. With files selected, it eats them |
 | Nothing at all | Idles, looks around, winks, and sometimes takes a short walk |
 
 Everything else is in the tray menu (Windows) or menu bar menu (macOS):
@@ -76,6 +78,38 @@ Everything else is in the tray menu (Windows) or menu bar menu (macOS):
 Cannot find the tray icon? Open Hatchling Desktop again from the Start menu (Windows) or Applications (macOS) and the mascot comes back. On Windows you can also open the settings window directly with `"%LOCALAPPDATA%\Hatchling Desktop\hatchling-desktop.exe" --settings`.
 
 If your computer is set to reduce motion (Windows: Settings > Accessibility > Visual effects > Animation effects; macOS: System Settings > Accessibility > Display > Reduce motion), the mascot holds still poses and never walks.
+
+### Feed me
+
+Drag files or a folder onto your mascot. It opens its mouth as they come near, eats them, and a ring of things it can do opens around it. Pick one with the mouse, the arrow keys and Enter, or the number next to it. Esc gives the files back. When the work is done, the mascot hands you a card: drag the card into any app or folder, or click **Show in folder**.
+
+| You feed it | It can |
+| --- | --- |
+| One PDF | Shrink it, split it into pages, pick pages, rotate pages, turn pages into pictures, copy the text |
+| Several PDFs | Merge them, or merge and shrink |
+| Pictures | Shrink, convert (PNG, JPG, WebP), resize, strip location and camera info, make a PDF, copy the text in the picture |
+| A folder | Zip it, show what takes the space, find duplicate files |
+| A zip file | Unzip it |
+| Anything | Zip it, get a checksum, copy its path |
+
+Good to know:
+
+- **Your files are never changed.** Each result is a new file with a new name, next to the file it came from. You can pick one folder for all results in the settings window instead.
+- **Everything is done on your computer.** No file is sent anywhere. Reading text in pictures and PDFs uses the reader that comes with Windows.
+- Big jobs show a ring that fills up. Click the small cross to stop one. A stopped job leaves nothing behind.
+- If something goes wrong, the mascot coughs the file back up and says why.
+- On macOS, **Copy text** and **To pictures** are not ready yet.
+
+**The shortcut.** Press **Ctrl + Alt + H** (Control + Option + H on a Mac) anywhere:
+
+- With files selected in Explorer or Finder, the mascot hops over and eats them.
+- With nothing selected, it comes back (also when it was hidden), waves, and offers to pick files or a folder, feed it the files you copied, open the settings or hide.
+- On Windows the same key also **starts Hatchling** when it is closed. Windows keeps the key on the Start menu entry. This starts working after you have opened Hatchling once and closed it with **Quit Hatchling**. Opening Hatchling Desktop again from the Start menu calls the mascot in the same way.
+- On a Mac the key works while Hatchling is open. To open it from the keyboard, use Spotlight (Command + Space, type Hatchling), or make a shortcut in the Shortcuts app with the action **Open App**, choose Hatchling Desktop, and give it a key. The first time you use the shortcut with Finder, macOS asks whether Hatchling Desktop may control Finder; it needs that to see which files you selected.
+
+You can change the key, or turn it off, in the settings window under **Feed me**.
+
+**Send to (Windows).** Turn on **Add Hatchling to Send to** in the settings window. Then right click any files in Explorer, choose **Send to**, then **Hatchling**. This also starts the app if it is closed.
 
 ### Watch with me
 

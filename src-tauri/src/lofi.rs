@@ -160,7 +160,10 @@ pub fn open_player(app: &AppHandle, open: Option<bool>) {
 /// `height` is the player window's height in logical pixels.
 fn placement(app: &AppHandle, height: f64) -> Option<(PhysicalPosition<i32>, &'static str)> {
     let pet = app.get_webview_window(PET)?;
-    let (pos, size) = (pet.outer_position().ok()?, pet.outer_size().ok()?);
+    // The mascot's box, which on Windows is smaller than its window (see feeding.rs).
+    let (bx, by) = crate::feeding::box_position(app, &pet)?;
+    let (bw, bh) = crate::feeding::box_size(&pet);
+    let (pos, size) = (PhysicalPosition::new(bx, by), tauri::PhysicalSize::new(bw.max(0) as u32, bh.max(0) as u32));
     let mon = pet.current_monitor().ok().flatten().or_else(|| pet.primary_monitor().ok().flatten())?;
     let wa = mon.work_area();
     let scale = mon.scale_factor();
