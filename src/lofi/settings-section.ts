@@ -1,13 +1,16 @@
 /**
- * The "Lofi with your mascot" card in the settings window: play and pause, volume, singing,
- * ambience, shuffle, other players, and the collection with likes. Like the mini player it
+ * The "Music with your mascot" card in the settings window: play and pause, volume, singing,
+ * ambience, shuffle, repeat, other players, and the collection with likes. Like the mini player it
  * only shows the state the mascot window sends and sends commands back.
  */
 import "../styles/lofi-settings.css";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
+import { trackSeconds } from "./form";
 import { AMBIENCE_LABELS, CMD_EVENT, MOOD_LABEL, STATE_EVENT, type AmbienceChoice, type LofiCmd, type LofiState, type MoodChoice } from "./protocol";
-import { MOODS, TRACKS, type TrackRecipe } from "./tracks";
+import type { RepeatMode } from "./queue";
+import { clockText } from "./timeline";
+import { MOODS, MOOD_SPECS, TRACKS, type TrackRecipe } from "./tracks";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const send = (cmd: LofiCmd) => void emitTo("main", CMD_EVENT, cmd).catch(() => {});
@@ -17,6 +20,11 @@ const PAUSE_ICON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.8 2.
 const HEART_ICON =
   '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16.4S3.6 12.7 3.6 8.2a3.4 3.4 0 0 1 6.4-1.6 3.4 3.4 0 0 1 6.4 1.6c0 4.5-6.4 8.2-6.4 8.2z"/></svg>';
 const NOTE = "Every track is written fresh from a short recipe, so it sounds the same each time and needs no download.";
+const REPEAT_HINT: Record<RepeatMode, string> = {
+  off: "The list plays once, then the music stops.",
+  all: "When the list ends it starts again.",
+  one: "The track that is on plays again each time it ends.",
+};
 
 /** A group of pills where one is chosen. Arrow keys move the choice, as with radio buttons. */
 function choices<T extends string>(host: HTMLElement, items: readonly (readonly [T, string])[], pick: (value: T) => void) {
@@ -96,6 +104,15 @@ export function initLofiSettings() {
     (Object.keys(AMBIENCE_LABELS) as AmbienceChoice[]).map((k) => [k, AMBIENCE_LABELS[k]] as const),
     (value) => send({ type: "ambience", value }),
   );
+  const setRepeat = choices<RepeatMode>(
+    $("lofi-repeat"),
+    [
+      ["off", "Off"],
+      ["all", "All tracks"],
+      ["one", "This track"],
+    ],
+    (mode) => send({ type: "repeat", mode }),
+  );
   const moodItems: (readonly [MoodChoice, string])[] = [["all", "All"], ...MOODS.map((m) => [m, m] as const), ["liked", "Liked"]];
   const setMood = choices<MoodChoice>($("lofi-moods"), moodItems, (mood) => send({ type: "mood", mood }));
 
@@ -119,7 +136,7 @@ export function initLofiSettings() {
     name.textContent = t.name;
     const meta = document.createElement("span");
     meta.className = "lofi-track-meta";
-    meta.textContent = `${t.mood} · ${t.tempo} bpm`;
+    meta.textContent = `${t.mood} · ${t.tempo} bpm · ${clockText(trackSeconds(t))}`;
     p.append(mark, name, meta);
     p.addEventListener("click", () => {
       const current = state?.track?.id === t.id;
@@ -159,8 +176,11 @@ export function initLofiSettings() {
     shuffle.setAttribute("aria-checked", String(s.prefs.shuffle));
     others.setAttribute("aria-checked", String(s.prefs.others));
     setAmbience(s.prefs.ambience);
+    setRepeat(s.prefs.repeat);
+    $("lofi-repeat-hint").textContent = REPEAT_HINT[s.prefs.repeat];
     const mood = s.prefs.mood;
     setMood(mood);
+    $("lofi-mood-about").textContent = mood === "all" ? "Every mood, one after the other." : mood === "liked" ? "Only the tracks you gave a heart." : `${MOOD_SPECS[mood].about}.`;
 
     const tracks = TRACKS.filter((t) => visible(t, mood, s.prefs.likes));
     const key = tracks.map((t) => t.id).join(",");
@@ -171,7 +191,7 @@ export function initLofiSettings() {
     $("lofi-count").textContent = mood === "liked" ? `${tracks.length} liked` : `${tracks.length} of ${TRACKS.length} tracks`;
     for (const t of TRACKS) {
       const row = rows.get(t.id)!;
-      const current = s.track?.id === t.id && s.status !== "stopped";
+      const current = s.track?.id === t.id;
       const on = current && playing;
       row.li.dataset.current = String(current);
       row.mark.innerHTML = on ? PAUSE_ICON : PLAY_ICON;
