@@ -35,7 +35,7 @@ export interface Sung {
  * How strongly each lead instrument plays the tune when the mascot is not singing it, set from
  * renders so the tune sits just above the chords whatever plays it.
  */
-const TUNE: Record<LeadKind, number> = { kalimba: 1.5, bell: 1.45, glass: 1.5, sax: 0.54, synth: 1.25, whistle: 1.5, grand: 1.35, felt: 1.35 };
+const TUNE: Record<LeadKind, number> = { kalimba: 1.25, bell: 1.45, glass: 1.5, sax: 0.54, synth: 1.25, whistle: 1.5, grand: 1.1, felt: 1.1 };
 
 /** Notes that start this close before a seek point are still played, so a beat is not lost. */
 const GRACE = 0.02;

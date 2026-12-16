@@ -320,9 +320,9 @@ const MIX: Record<Genre, Mix> = {
   funk: { keys: 2.5, arp: 10, voice: -1 },
   jazz: { drums: 9, voice: -3, bass: -1.5, keys: 1 },
   sleep: { voice: -2.5, bass: -2 },
-  dance: { keys: 3, arp: 5 },
+  dance: { keys: 3, arp: 5, bass: -2.5 },
   classical: {},
-  synthwave: { arp: 5, voice: -1 },
+  synthwave: { arp: 5, voice: -1, bass: -2.5 },
 };
 const fromDb = (db = 0) => Math.pow(10, db / 20);
 
