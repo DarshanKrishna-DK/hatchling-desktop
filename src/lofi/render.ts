@@ -5,6 +5,7 @@
 import { compose, type Song } from "./compose";
 import { Performance, type PerformOptions } from "./perform";
 import { Master } from "./synth";
+import { timelineOf } from "./timeline";
 import type { TrackRecipe } from "./tracks";
 
 export interface Rendered {
@@ -21,12 +22,24 @@ export function renderTrack(recipe: TrackRecipe, opts: PerformOptions, onProgres
   return renderSong(compose(recipe, { voiceCentre: opts.voice.centre }), opts, onProgress);
 }
 
-export async function renderSong(song: Song, opts: PerformOptions, onProgress?: (fraction: number) => void, chunk = CHUNK, raw = false): Promise<Rendered> {
-  const seconds = 0.7 + (song.beats * 60) / song.bpm + 3 + 0.1;
+/**
+ * `from` renders from that many seconds into the track (as a seek does), and `length` stops
+ * after that many seconds; both are for the tests and the tuning bench.
+ */
+export async function renderSong(
+  song: Song,
+  opts: PerformOptions,
+  onProgress?: (fraction: number) => void,
+  chunk = CHUNK,
+  raw = false,
+  from = 0,
+  length = Infinity,
+): Promise<Rendered> {
+  const seconds = Math.min(length, timelineOf(song.beats, song.bpm).seconds - from) + 0.1;
   const ctx = new OfflineAudioContext(2, Math.ceil(seconds * RATE), RATE);
   const master = new Master(ctx, raw);
   master.output.connect(ctx.destination);
-  const perf = new Performance(master, song, opts, 0.05);
+  const perf = new Performance(master, song, opts, 0.05, from);
   if (typeof ctx.suspend === "function") {
     // Schedule as it goes, exactly as live playback does, and report progress.
     perf.scheduleUntil(chunk + 0.5);
