@@ -661,6 +661,9 @@ input[type="text"]:disabled {
     color 220ms var(--ease),
     box-shadow 220ms var(--ease);
 }
+.seg.three {
+  grid-template-columns: repeat(3, 1fr);
+}
 .seg-item:hover {
   color: var(--ink);
 }

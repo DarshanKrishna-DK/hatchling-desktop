@@ -32,7 +32,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { currentMonitor, cursorPosition, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { initFeed } from "./feed";
-import { liftBadge } from "./badge";
 import { GUNDU_JSON } from "./gundu";
 import { getSettings, LOOPS, prefersReducedMotion, routeLinksToBrowser, type MascotEl, type Settings } from "./shared";
 import { createSfx, type SfxName } from "./sfx/sfx";
@@ -892,44 +891,11 @@ function showMascot(id: string | null) {
 /** Pull the camera back a little so jumps and spins stay inside the small window. */
 const ZOOM = 1.3;
 
-// ---------- The badge sits right under the feet ----------
-
-/** The room to leave between the lowest point of the mascot and the top of the badge, in CSS px. */
-let badgeTimer = 0;
-
-/**
- * Find the lowest drawn dot of the mascot (feet, or the body of a shape without feet) and lift
- * the badge so its top is BADGE_GAP under it. Measured from the picture itself, so it is right
- * for every shape and size. The soft shadow on the ground is left out of the measurement.
- */
-function placeBadge() {
-  // Only when it stands still on both feet; a jump or a walk would give a wrong answer.
-  // The fan squashes, lifts and leans the mascot's picture: wait until none of that is running.
-  const moving = document.getAnimations().some((an) => {
-    const target = (an.effect as KeyframeEffect | null)?.target;
-    return an.playState === "running" && !!target && (target === el || target.contains(el));
-  });
-  if (el.state !== "idle" || walking || feeding || asleep || moving) {
-    window.clearTimeout(badgeTimer);
-    badgeTimer = window.setTimeout(placeBadge, 2500);
-    return;
-  }
-  liftBadge(el);
-}
-
-function placeBadgeSoon() {
-  // Once the first frames have settled, and again a little later in case a font or the
-  // high quality look changed the picture.
-  window.clearTimeout(badgeTimer);
-  badgeTimer = window.setTimeout(() => {
-    placeBadge();
-    badgeTimer = window.setTimeout(placeBadge, 2500);
-  }, 500);
-}
-window.addEventListener("resize", placeBadgeSoon);
+// ---------- The badge ----------
+// The engine (get-hatchling 0.6.1 and later) places the badge a few px under the feet it
+// measured at rest, so the window does nothing more here.
 
 el.addEventListener("hatchling:ready", () => {
-  placeBadgeSoon();
   stage()?.setZoom?.(ZOOM);
   const id = el.getAttribute("mascot-id");
   if (id && el.recipe) {

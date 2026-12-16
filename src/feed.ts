@@ -394,18 +394,7 @@ export function initFeed(host: FeedHost) {
   function face(name: string) {
     const m = host.stage()?.mascot;
     m?.setExpression?.(name);
-    // The engine leaves a face it faded out (at the end of a move's cross-fade) at nothing; set
-    // straight back without a fade, that face showed no mouth. Put its parts back to full.
-    // (Fixed for good in get-hatchling's face.ts; this keeps older engines right.)
-    const f = (m as unknown as { face?: FaceParts } | undefined)?.face;
-    if (f && !f.trans && f.current) for (const mat of f.current.fade ?? []) mat.opacity = mat.userData?.baseOpacity ?? mat.opacity;
     host.bump(900);
-  }
-
-  /** The bits of the engine's face that `face` puts right (not part of its typed API). */
-  interface FaceParts {
-    trans: unknown;
-    current?: { fade?: { opacity: number; userData?: { baseOpacity?: number } }[] };
   }
 
   /** Look at a point given from the middle of the mascot, in pixels; null looks ahead again. */

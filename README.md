@@ -137,7 +137,7 @@ Video and sound use the encoders that come with Windows (Media Foundation), so t
 
 Good to know:
 
-- **Your files are never changed.** Each result is a new file with a new name. Under **Save results** in the settings window, choose where results go: **Next to the file** it came from, **Downloads**, or **A folder I pick**. The card says which folder each result is in.
+- **Your files are never changed.** Each result is a new file with a new name. Under **Save results** in the settings window, choose where results go: **Next to the file** it came from, **Downloads**, or **Pick a folder**. The card says which folder each result is in.
 - **Everything is done on your computer.** No file is sent anywhere. Reading text in pictures and PDFs uses the reader that comes with Windows.
 - Big jobs show a ring that fills up. Click the small cross to stop one. A stopped job leaves nothing behind.
 - If something goes wrong, the mascot coughs the file back up and says why.

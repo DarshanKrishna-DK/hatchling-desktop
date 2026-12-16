@@ -545,9 +545,6 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
     if !out.iter().any(|a| a.id == "folder.zip") && !(all(Kind::Zip) && one) {
         out.push(action("any.zip", "Zip", if n > 1 { "Pack them into one zip file" } else { "Pack it into a zip file" }, "zip", vec![]));
     }
-    if !(all(Kind::Zip) || all(Kind::Archive)) || n > 1 {
-        out.push(action("any.targz", "Make .tar.gz", if n > 1 { "Pack them into one .tar.gz file" } else { "Pack it into a .tar.gz file" }, "zip", vec![]));
-    }
     if !has_folder {
         out.push(action(
             "any.checksum",
@@ -558,6 +555,10 @@ pub fn actions_for(items: &[Item]) -> Vec<Action> {
         ));
     }
     out.push(action("any.copy_path", "Copy path", if n > 1 { "Copy where they are" } else { "Copy where it is" }, "path", vec![]));
+    // Last, so it waits behind More when there is plenty else.
+    if !(all(Kind::Zip) || all(Kind::Archive)) || n > 1 {
+        out.push(action("any.targz", "Make .tar.gz", if n > 1 { "Pack them into one .tar.gz file" } else { "Pack it into a .tar.gz file" }, "zip", vec![]));
+    }
 
     if let Some(first) = out.first_mut() {
         first.primary = true;
@@ -772,7 +773,7 @@ mod tests {
 
         assert_eq!(ids(&[item(Kind::Zip, None)])[0], "zip.unzip");
         let mixed = ids(&[item(Kind::Pdf, None), item(Kind::Image, None)]);
-        assert_eq!(mixed, vec!["any.zip", "any.targz", "any.checksum", "any.copy_path"]);
+        assert_eq!(mixed, vec!["any.zip", "any.checksum", "any.copy_path", "any.targz"]);
 
         // The second helping.
         for id in ["pdf.protect", "pdf.watermark", "pdf.numbers", "pdf.delete", "any.info"] {
