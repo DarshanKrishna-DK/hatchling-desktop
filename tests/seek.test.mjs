@@ -65,6 +65,17 @@ test("a track from the top: the first beat is heard after the lead in, and it en
   assert.ok(perf.done);
 });
 
+test("a track plays the same way every time: the same sounds at the same moments", () => {
+  for (const id of ["sofa-weather", "pocket-change", "night-light", "night-drive"]) {
+    for (const sing of [false, true]) {
+      const a = perform(id, 3, 0, sing).ctx.starts;
+      const b = perform(id, 3, 0, sing).ctx.starts;
+      assert.ok(a.length > 200, `${id} has ${a.length} sounds`);
+      assert.deepEqual(b, a, `${id}${sing ? " (sung)" : ""} is the same on a second play`);
+    }
+  }
+});
+
 for (const id of ["sofa-weather", "desk-lamp", "second-wind", "little-waltz-in-a", "neon-puddles", "night-drive", "long-division"]) {
   test(`${id}: seeking plays the same notes at the same moments as the whole track`, () => {
     for (const offset of [0.3, 12.5, 61.234, 97, 140.75]) {
