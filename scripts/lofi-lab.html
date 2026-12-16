@@ -12,10 +12,10 @@
       import { TRACKS, trackById } from "/src/lofi/tracks.ts";
       import { DEFAULT_VOICE, voiceFor } from "/src/lofi/voice.ts";
 
-      const PARTS = ["keys", "pad", "bass", "drums", "melody", "lead"];
+      const PARTS = ["keys", "pad", "bass", "drums", "melody", "lead", "arp"];
 
       window.lab = {
-        tracks: TRACKS.map((t) => ({ id: t.id, name: t.name, mood: t.mood, tempo: t.tempo, key: `${t.key} ${t.mode}`, gain: t.gain })),
+        tracks: TRACKS.map((t) => ({ id: t.id, name: t.name, mood: t.mood, genre: t.genre, tempo: t.tempo, key: `${t.key} ${t.mode}`, gain: t.gain })),
         /** A short description of what the composer wrote, for checking by eye. */
         describe(id) {
           const song = compose(trackById(id), { voiceCentre: DEFAULT_VOICE.centre });
@@ -42,16 +42,19 @@
           const song = compose(recipe, { voiceCentre: voice.centre });
           if (o.solo) for (const p of PARTS) if (!o.solo.includes(p)) song[p] = [];
           if (o.bars) {
-            const beats = o.bars * 4;
+            const beats = o.bars * song.meter;
             for (const p of PARTS) song[p] = song[p].filter((e) => e.t < beats);
             song.beats = beats;
           }
           const t0 = performance.now();
-          const audio = await renderSong(song, { sing: o.sing !== false, ambience: o.ambience ?? "track", voice }, undefined, o.chunk, o.raw === true);
+          const audio = await renderSong(song, { sing: o.sing !== false, ambience: o.ambience ?? "track", voice }, undefined, o.chunk, o.raw === true, o.from ?? 0, o.length ?? Infinity);
           const ms = performance.now() - t0;
           const wav = encodeWav(audio);
           if (o.post) await fetch(o.post, { method: "POST", body: wav });
-          return { seconds: audio.seconds, renderMs: Math.round(ms), bytes: wav.length };
+          // A fingerprint of the samples, to check that two renders of a track are the same.
+          let hash = 2166136261;
+          for (let i = 0; i < wav.length; i += 7) hash = Math.imul(hash ^ wav[i], 16777619);
+          return { seconds: audio.seconds, renderMs: Math.round(ms), bytes: wav.length, hash: hash >>> 0 };
         },
       };
       window.labReady = true;

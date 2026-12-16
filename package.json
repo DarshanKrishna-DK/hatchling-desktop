@@ -7,7 +7,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "test": "cd src-tauri && cargo test"
+    "test": "cd src-tauri && cargo test",
+    "test:music": "node --import ./tests/ts-hooks.mjs --test tests/*.test.mjs"
   },
   "author": "Hatchling",
   "license": "UNLICENSED",

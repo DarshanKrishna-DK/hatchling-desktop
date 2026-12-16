@@ -2,9 +2,10 @@
 // profile (never your own browser profile). The engine is plain Web Audio, so this is the same
 // code path as "Save as audio file" in the app.
 //
-//   npx vite --port 1431 --strictPort          (in another terminal)
+//   npx vite --config scripts/lofi-lab.config.ts          (in another terminal)
 //   node scripts/lofi-render.mjs --out <folder> [--tracks id,id | all] [--solo melody,keys]
-//        [--bars 16] [--no-sing] [--raw] [--ambience rain] [--suffix name] [--describe]
+//        [--mood Chill] [--bars 16] [--from 60 --length 20] [--no-sing] [--raw] [--ambience rain]
+//        [--suffix name] [--stems] [--describe]
 //
 // Needs Node 22 or later (built in WebSocket) and Chrome or Edge.
 import { spawn } from "node:child_process";
@@ -114,7 +115,8 @@ try {
   }
   const tracks = await evaluate(sessionId, "window.lab.tracks");
   const want = flag("tracks", "all");
-  const ids = want === "all" ? tracks.map((t) => t.id) : String(want).split(",");
+  const mood = flag("mood");
+  const ids = mood ? tracks.filter((t) => t.mood.toLowerCase() === String(mood).toLowerCase()).map((t) => t.id) : want === "all" ? tracks.map((t) => t.id) : String(want).split(",");
   const options = { post: postUrl };
   if (has("no-sing")) options.sing = false;
   if (has("raw")) options.raw = true;
@@ -125,17 +127,23 @@ try {
   if (flag("voice")) options.voice = JSON.parse(flag("voice"));
   if (flag("patch")) options.patch = JSON.parse(flag("patch"));
   if (flag("chunk")) options.chunk = Number(flag("chunk"));
+  if (flag("from")) options.from = Number(flag("from"));
+  if (flag("length")) options.length = Number(flag("length"));
   for (const id of ids) {
     if (has("describe")) {
       console.log(id, JSON.stringify(await evaluate(sessionId, `window.lab.describe(${JSON.stringify(id)})`), null, 1));
       continue;
     }
-    const got = new Promise((r) => (pending = r));
-    const info = await evaluate(sessionId, `window.lab.render(${JSON.stringify(id)}, ${JSON.stringify(options)})`);
-    const wav = await got;
-    const file = join(out, `${id}${suffix ? "-" + suffix : ""}.wav`);
-    writeFileSync(file, wav);
-    console.log(`${id}: ${info.seconds.toFixed(1)} s, rendered in ${info.renderMs} ms -> ${file}`);
+    // --stems renders every part alone as well, one file each, to see what each adds to the mix.
+    const jobs = has("stems") ? ["keys", "pad", "bass", "drums", "melody", "lead", "arp"].map((part) => ({ solo: [part], tag: part })) : [{ tag: suffix }];
+    for (const job of jobs) {
+      const got = new Promise((r) => (pending = r));
+      const info = await evaluate(sessionId, `window.lab.render(${JSON.stringify(id)}, ${JSON.stringify({ ...options, ...(job.solo ? { solo: job.solo } : {}) })})`);
+      const wav = await got;
+      const file = join(out, `${id}${job.tag ? "-" + job.tag : ""}.wav`);
+      writeFileSync(file, wav);
+      console.log(`${id}${job.solo ? " " + job.tag : ""}: ${info.seconds.toFixed(1)} s, rendered in ${info.renderMs} ms, hash ${info.hash} -> ${file}`);
+    }
   }
 } catch (err) {
   console.error(String(err?.stack ?? err));
