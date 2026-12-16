@@ -40,6 +40,9 @@ import { createSfx, type SfxName } from "./sfx/sfx";
 import { startLofi, type LofiHandle } from "./lofi/controller";
 import { initPlanner } from "./planner/pet-planner";
 import gunduPicture from "../src-tauri/icons/128x128@2x.png";
+import { buildClipCard, readClip } from "./clip/card";
+import { listenShots, startShot } from "./shot/card";
+import { startNotice } from "./notice";
 
 const el = document.getElementById("mascot") as MascotEl;
 const win = getCurrentWindow();
@@ -70,6 +73,10 @@ let feeding = false;
 let playerOpen = false;
 /** A focus session runs: the mascot sits calmly with a focused face, and does not walk or wave by itself. */
 let focusing = false;
+
+/** Notice what I do: a call app is in front. No sounds and no moves of its own until it is not. */
+let quiet = false;
+let noticeFace = 0;
 
 // ---------- The box inside the window ----------
 
@@ -275,7 +282,7 @@ function setState(name: string) {
 }
 
 function sound(name: SfxName, volume: number) {
-  if (!settings?.sound) return;
+  if (!settings?.sound || quiet) return;
   sfx.play(name, { volume });
 }
 
@@ -775,7 +782,7 @@ function scheduleLife() {
 
 function lifeTick() {
   scheduleLife();
-  if (asleep || hidden || walking || reduced || dragging || feeding || focusing || watchPhase !== "off") return;
+  if (asleep || hidden || walking || reduced || dragging || feeding || focusing || quiet || watchPhase !== "off") return;
   // Somewhere else than where the user put it (a stroll was cut short): go back first.
   if (homeSpot && !stay) {
     void boxPos().then((p) => {
@@ -997,7 +1004,7 @@ function onHover(over: boolean) {
   }
   // One wave for each visit, and not again until the pointer has been away for a moment.
   if (greeted || performance.now() - leftAt < 1500) return;
-  if (down || dragging || feeding || focusing || hidden || reduced || walking || watchPhase !== "off") return;
+  if (down || dragging || feeding || focusing || hidden || reduced || walking || quiet || watchPhase !== "off") return;
   greeted = true;
   doMove("wave", calm);
 }
@@ -1174,6 +1181,9 @@ const feed = initFeed({
     else if (id === "watch") void invoke("set_watch", { enabled: !settings?.watch }).catch(() => {});
     // The circle's Lofi opens the player (moods, next, volume), and starts the music if it is off.
     else if (id === "lofi") lofi?.openPlayer(true);
+    // Clipboard helper: the clipboard is read now, because it was asked for.
+    else if (id === "clipboard") void readClip().then((clip) => feed.showPanel((ui) => buildClipCard(clip, ui, sound)));
+    else if (id === "screenshot") startShot(feed, sound);
     else if (id === "nap") goToSleep(true);
     else if (id === "walk") void walk(true);
     else doMove(id);
@@ -1278,6 +1288,33 @@ async function main() {
     watching: () => watchPhase !== "off",
     nudge: (ms) => bump(ms),
     move: (name) => doMove(name, true),
+  });
+  listenShots(feed, sound);
+  startNotice({
+    free: () => !asleep && !hidden && !walking && !dragging && !feeding && watchPhase === "off",
+    calm: () => calm,
+    reduced: () => reduced,
+    move: (name) => doMove(name, true),
+    face(name, ms) {
+      const m = stage()?.mascot;
+      m?.setExpression?.(name);
+      bump(900);
+      window.clearTimeout(noticeFace);
+      noticeFace = window.setTimeout(() => {
+        if (!feeding) stage()?.mascot?.setExpression?.("neutral");
+        bump(600);
+      }, ms);
+    },
+    setQuiet(on) {
+      quiet = on;
+      document.documentElement.toggleAttribute("data-quiet", on);
+      if (on) walking?.cancel();
+      // The shape that takes the mouse changes with the size.
+      bump(900);
+      hitSoon(760);
+    },
+    listenAlong: (ms) => lofi?.listenAlong(ms),
+    activity: (mood) => void lofi?.setActivityMood(mood),
   });
   await listen<Settings>("pet:settings", (e) => applySettings(e.payload));
   await listen<{ mascotId: string | null }>("pet:mascot", (e) => {

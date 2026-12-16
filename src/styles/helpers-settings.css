@@ -1,0 +1,20 @@
+/* Notice what I do and Screenshots in the settings window (src/helpers-settings.ts). They use the
+   page's own card, switch and shortcut styles; only the list of kinds needs its own room. */
+.notice-kinds {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 12px;
+}
+.notice-kinds[hidden] {
+  display: none;
+}
+.notice-kinds .switch-row.sub {
+  margin-bottom: 0;
+  padding: 9px 12px;
+}
+.notice-kinds .switch-row.sub .switch-label {
+  font-size: 13px;
+}
+.helper .body {
+  margin-top: 0;
+}

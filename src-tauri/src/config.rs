@@ -22,6 +22,10 @@ pub struct Config {
     pub calm: bool,
     /// Watch with me: react to films and series while they play. Off until the user turns it on.
     pub watch: bool,
+    /// Notice what I do: react to the kind of app in front. Off until the user turns it on.
+    pub notice: crate::notice::NoticeConfig,
+    /// Screenshot buddy: its keyboard shortcut (off until the user sets one).
+    pub shot: crate::shot::ShotConfig,
     /// Last window position in physical pixels.
     pub position: Option<(i32, i32)>,
     /// Hide the "Made with Hatchling" tag. Does nothing unless the signed-in account may
@@ -68,7 +72,7 @@ pub const DEFAULT_FEED_SHORTCUT: &str = "Ctrl+Alt+H";
 /// The actions pinned around the mascot until the user picks their own.
 pub const DEFAULT_CIRCLE: [&str; 6] = ["stay", "files", "paste", "lofi", "make", "dance"];
 /// Every action the circle knows, pinned or in the list behind the "..." button.
-pub const CIRCLE_ACTIONS: [&str; 19] = ["stay", "files", "folder", "paste", "lofi", "make", "remind", "focus", "summary", "workbench", "wave", "dance", "nap", "walk", "watch", "wander", "mascot", "settings", "hide"];
+pub const CIRCLE_ACTIONS: [&str; 21] = ["stay", "files", "folder", "paste", "lofi", "make", "remind", "focus", "summary", "clipboard", "screenshot", "workbench", "wave", "dance", "nap", "walk", "watch", "wander", "mascot", "settings", "hide"];
 
 impl Default for Config {
     fn default() -> Self {
@@ -77,6 +81,8 @@ impl Default for Config {
             sound: true,
             calm: false,
             watch: false,
+            notice: Default::default(),
+            shot: Default::default(),
             position: None,
             hide_tag: false,
             stay: false,
@@ -180,6 +186,8 @@ mod tests {
         let cfg = Config::load(&path);
         assert!(cfg.sound);
         assert!(!cfg.watch, "Watch with me is off by default");
+        assert!(!cfg.notice.on, "Notice what I do is off by default");
+        assert!(!cfg.shot.shortcut_on, "the screenshot shortcut is off by default");
         assert!(cfg.feed_out_dir.is_none(), "results go next to the file by default");
         assert_eq!(cfg.feed_shortcut, DEFAULT_FEED_SHORTCUT);
         assert_eq!(cfg.hook_token.len(), 64);

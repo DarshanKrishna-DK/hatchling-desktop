@@ -4,7 +4,7 @@
  */
 
 /** Every action of the circle, in the order of the list behind the "..." button. */
-export const CIRCLE_ACTIONS = ["stay", "files", "folder", "paste", "lofi", "make", "remind", "focus", "summary", "workbench", "wave", "dance", "nap", "walk", "watch", "wander", "mascot", "settings", "hide"] as const;
+export const CIRCLE_ACTIONS = ["stay", "files", "folder", "paste", "lofi", "make", "remind", "focus", "summary", "clipboard", "screenshot", "workbench", "wave", "dance", "nap", "walk", "watch", "wander", "mascot", "settings", "hide"] as const;
 export const CIRCLE_NAMES: Record<string, string> = {
   stay: "Stay here",
   files: "Pick files",
@@ -15,6 +15,8 @@ export const CIRCLE_NAMES: Record<string, string> = {
   remind: "Remind me",
   focus: "Focus",
   summary: "Today",
+  clipboard: "Clipboard",
+  screenshot: "Screenshot",
   workbench: "Workbench",
   wave: "Wave",
   dance: "Dance",

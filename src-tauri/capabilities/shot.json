@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "shot",
+  "description": "The screenshot windows, one on each screen while the user picks an area (see shot.rs). They show themselves once their picture is in. App commands are checked in Rust (shot_frame, shot_take, shot_cancel, refused while signed out).",
+  "windows": ["shot-*"],
+  "permissions": ["core:default", "core:window:allow-show", "core:window:allow-set-focus"]
+}

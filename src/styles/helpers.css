@@ -1,0 +1,206 @@
+/* The Clipboard helper and Screenshot cards above the mascot (src/clip/card.ts, src/shot/card.ts),
+   and the camera flash. They sit inside .feed and use its tokens and the result card's look. */
+
+/* ---------- Clipboard helper ---------- */
+.feed-card.clip {
+  width: 300px;
+}
+.feed-card.clip .feed-card-title svg {
+  color: var(--muted);
+}
+.clip-empty {
+  margin: 7px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.clip-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 9px;
+}
+.clip-chips[hidden] {
+  display: none;
+}
+.feed .clip-chip {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--paper-deep);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color 160ms var(--ease),
+    color 160ms var(--ease),
+    transform 200ms var(--spring);
+}
+.feed .clip-chip:hover {
+  background: #e4e0d8;
+}
+.feed .clip-chip:active {
+  transform: scale(0.95);
+}
+.feed .clip-chip[aria-checked="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.feed .clip-chip:focus-visible,
+.feed .clip-copy:focus-visible,
+.clip-value:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 2px;
+}
+.clip-out {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--paper-deep);
+}
+.clip-swatch {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgb(17 17 16 / 0.14);
+}
+.clip-swatch[hidden] {
+  display: none;
+}
+.clip-value {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  max-height: 132px;
+  overflow: auto;
+  scrollbar-width: thin;
+  color: var(--ink);
+  font: 500 12px/1.45 "Inter Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.clip-value.mono {
+  font: 500 10.5px/1.5 "JetBrains Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+.feed-card.colour .clip-out {
+  align-items: center;
+}
+.feed-card.colour .clip-value {
+  font-size: 12px;
+}
+.clip-note {
+  min-width: 0;
+  white-space: normal;
+  line-height: 1.35;
+}
+.feed .clip-copy {
+  flex: none;
+  transition:
+    transform 200ms var(--spring),
+    background-color 220ms var(--ease);
+}
+.feed .clip-copy span:first-child,
+.feed .clip-copy svg {
+  display: block;
+}
+/* Copied: green for a moment, with a tick that pops in. */
+.feed .feed-card.copied .clip-copy {
+  background: var(--green);
+}
+.feed-card.copied .clip-copy-icon svg {
+  animation: clip-tick 320ms var(--spring);
+}
+@keyframes clip-tick {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* ---------- Screenshot ---------- */
+.feed-card.shot {
+  width: 300px;
+}
+.shot-pic {
+  display: grid;
+  place-items: center;
+  margin-top: 8px;
+  min-height: 72px;
+  max-height: 170px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--paper-deep);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px rgb(17 17 16 / 0.06);
+}
+.shot-pic img {
+  display: block;
+  max-width: 100%;
+  max-height: 170px;
+  object-fit: contain;
+  -webkit-user-drag: none;
+}
+.shot-name {
+  display: block;
+  margin-top: 8px;
+}
+.feed-card.shot .feed-card-meta {
+  display: block;
+  margin-top: 1px;
+}
+.shot-foot {
+  margin-top: 9px;
+}
+.shot-btns {
+  display: flex;
+  gap: 4px;
+}
+.feed .shot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px 0 7px;
+  border-radius: 13px;
+  background: var(--paper-deep);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color 160ms var(--ease),
+    transform 200ms var(--spring);
+}
+.feed .shot-btn:hover {
+  background: #e4e0d8;
+  transform: translateY(-1px);
+}
+.feed .shot-btn:active {
+  transform: scale(0.96);
+}
+.shot-sorry svg {
+  color: var(--coral);
+}
+
+/* The camera flash in front of the mascot. */
+.feed-snap {
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 255 255 / 0.95) 0%, rgb(255 255 255 / 0.6) 35%, rgb(255 255 255 / 0) 70%);
+  opacity: 0;
+  pointer-events: none;
+}

@@ -12,6 +12,7 @@ import { findMascotId, GUNDU_JSON } from "./gundu";
 import { governPreview } from "./preview-governor";
 import { initLofiSettings } from "./lofi/settings-section";
 import { initPlannerSettings } from "./planner/settings-section";
+import { initHelperSettings } from "./helpers-settings";
 import { CIRCLE_ACTIONS, CIRCLE_NAMES } from "./circle";
 import { getSettings, routeLinksToBrowser, type MascotEl, type SavedMascot, type Settings, type WatchStatus } from "./shared";
 
@@ -712,6 +713,7 @@ async function main() {
   });
   initLofiSettings();
   await planner.start();
+  initHelperSettings();
   void loadSaved();
   // Opened to a section (the tray's Reminders): scroll it into view, then and when asked again.
   const goTo = (section: string | null) => {

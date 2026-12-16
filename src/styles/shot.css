@@ -1,0 +1,162 @@
+/* Screenshot buddy: the window over each screen while an area is picked (src/shot/overlay.ts).
+   Hatchling tokens, as in the cards around the mascot. */
+:root {
+  --paper: #fbfaf8;
+  --paper-deep: #efece6;
+  --ink: #111110;
+  --muted: #66635d;
+  --coral: #ff5a3c;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --veil: rgb(12 12 14 / 0.46);
+  color-scheme: light;
+}
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #141418;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  font: 500 13px/1.3 "Inter Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.shot-screen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  -webkit-user-drag: none;
+}
+/* The whole screen is dimmed. The area picked shows the screen at full brightness again: it
+   carries the same picture, lined up with the one below. */
+.shot-dim {
+  position: fixed;
+  inset: 0;
+  background: var(--veil);
+  opacity: 0;
+  transition: opacity 220ms var(--ease);
+}
+.ready .shot-dim {
+  opacity: 1;
+}
+.shot-area {
+  position: fixed;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  border: 1.5px solid #fff;
+  background-size: 100vw 100vh;
+  background-repeat: no-repeat;
+  background-origin: border-box;
+  box-shadow: 0 0 0 1px rgb(17 17 16 / 0.35);
+  pointer-events: none;
+}
+.shot-size {
+  position: absolute;
+  left: -1.5px;
+  bottom: calc(100% + 6px);
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.shot-size.inside {
+  bottom: auto;
+  top: 6px;
+  left: 6px;
+}
+.taking .shot-area {
+  border-color: var(--coral);
+}
+
+/* The bar at the top: what to do, Whole screen and Cancel. */
+.shot-bar {
+  position: fixed;
+  top: 22px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 1px rgb(17 17 16 / 0.08),
+    0 2px 4px rgb(17 17 16 / 0.1),
+    0 16px 32px -12px rgb(17 17 16 / 0.5);
+  cursor: default;
+  opacity: 0;
+  transform: translate(-50%, -10px);
+  transition:
+    opacity 240ms var(--ease),
+    transform 240ms var(--ease);
+}
+.ready .shot-bar {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.ready .shot-bar.away {
+  opacity: 0;
+  transform: translate(-50%, -10px);
+  pointer-events: none;
+}
+.shot-hint {
+  margin-right: 4px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.shot-bar button {
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 15px;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease),
+    transform 200ms var(--ease);
+}
+.shot-bar button:active {
+  transform: scale(0.96);
+}
+.shot-whole {
+  background: var(--ink);
+  color: var(--paper);
+}
+.shot-whole:hover {
+  background: #2b2a28;
+}
+.shot-cancel {
+  background: var(--paper-deep);
+  color: var(--ink);
+}
+.shot-cancel:hover {
+  background: #e4e0d8;
+}
+.shot-cancel kbd {
+  margin-left: 4px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+}
+.shot-bar button:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shot-dim,
+  .shot-bar {
+    transition: none;
+  }
+}

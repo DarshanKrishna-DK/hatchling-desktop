@@ -94,7 +94,7 @@ Click your mascot and its actions open around it. Ctrl + Alt + H with nothing se
 The circle and the cards it opens stay open while you work in other apps; nothing closes by itself. Click your mascot again to close everything at once: it then goes back to its place. A card's own close button closes only that card, and Esc closes the card in front. While something is open, your mascot stays put: it does not walk, nap or wander off.
 
 - Up to 6 actions sit around the mascot. To start with these are **Stay here**, **Pick files**, **Paste**, **Play music**, **Make** and **Dance**.
-- The dots open a list of everything else: Pick folder, Remind me, Focus, Today, Workbench, Wave, Nap, Walk, Watch with me, Wander, Switch mascot, Settings and Hide.
+- The dots open a list of everything else: Pick folder, Remind me, Focus, Today, Workbench, Clipboard, Screenshot, Wave, Nap, Walk, Watch with me, Wander, Switch mascot, Settings and Hide.
 - In the settings window, under **Actions circle**, choose which actions are pinned and their order (drag a row, or use the up and down arrow keys). **Put my most used actions first** sorts the pinned ones by how often you use them. The count stays on this computer and is never sent anywhere.
 
 **Make** creates small things from a few words, with no file needed:
@@ -106,6 +106,19 @@ The circle and the cards it opens stay open while you work in other apps; nothin
 | Colour pick | Point at any colour on the screen and hold still. You get its HEX, RGB and HSL values; HEX is copied. It reads the one dot under the cursor and nothing else |
 
 Made files go to Downloads or the folder you picked for results. When results go next to the file, they go to `Documents\Hatchling`, as there is no file to put them next to.
+
+**Clipboard** helps with the text you copied. Your clipboard is read once, when you pick Clipboard, and never in the background. The card offers what fits what you copied:
+
+| You copied | What you can do |
+| --- | --- |
+| JSON | Format it (two spaces) or minify it. Keys stay in their order and numbers stay exactly as written |
+| A link | Clean it: tracking parts such as `utm_source`, `fbclid`, `gclid` and `msclkid` are taken out, the rest stays as it was |
+| A colour (`#ff5a3c`, `rgb(...)`, `hsl(...)`) | See it, and get it as HEX, RGB or HSL |
+| Any other text | Tidy spaces, Sentence case, Title Case, UPPER, lower, or count the words, characters and lines |
+
+Nothing goes back to the clipboard until you click **Copy result**.
+
+**Screenshot** takes a picture of the screen. Your mascot steps out of the way, the screen dims, and you drag over the part you want, or click **Whole screen** (Enter does the same). Esc cancels. The picture is saved as a PNG in `Pictures\Hatchling`, with the date and time in its name, and copied, ready to paste. Your mascot snaps it with a flash and hands you a card: **Open folder**, **Open**, **Copy again**, or drag the card into any app. With more than one screen, each screen gets its own window and you can pick on any of them. To start screenshots from the keyboard, turn on **Take a screenshot with a shortcut** in the settings window under **Screenshots** (Ctrl + Alt + S to start with, and you can change it). It is off until you turn it on. Screenshots work on Windows for now.
 
 ### Reminders
 
@@ -193,6 +206,21 @@ Pause the video and it gets cross, walks to the middle of the screen and stomps 
 
 What it cannot do: it hears the sound, it does not see the picture, so a silent scare or a quiet joke goes past it. Sound from other apps playing at the same time (a call, a game) mixes in. A video that does not report itself to the system's media controls is not noticed. It is a guess from sound, so now and then it laughs at the wrong moment, like the rest of us.
 
+### Notice what I do
+
+Off until you turn it on in the settings window. Your mascot then reacts, now and then, to the kind of app you are using:
+
+- **Code editors and terminals** (VS Code, Visual Studio, JetBrains IDEs, Windows Terminal and others): a focused look.
+- **Music apps** (Spotify, Apple Music and others): headphones on and a little sway.
+- **Calls** (Zoom, Teams, Webex, Skype): it keeps quiet. No sounds, no moves of its own, and it gets a little smaller until the call app is no longer in front. A call in a browser tab cannot be told apart from other browsing, so it does not count.
+- **Design tools** (Figma, Photoshop, Illustrator, Blender and others): a curious look.
+- **Games**: one cheer when a game comes to the front.
+- **Video players** (VLC, Media Player and others): it watches along for a moment. Films in a browser count only with Watch with me.
+
+Each kind has its own switch. Reactions are rare: at most one when you switch apps, none within 20 seconds of the last one, and nothing while you are away. With **Pick the music mood from what you do** on, Hatchling's music picks Focus while you code, Chill while you design and Energy while you play, from the next track on.
+
+**What it looks at.** Only the name of the program in front (for example `code.exe`), checked about twice a second on this computer. Window titles and what is on your screen are never read. Nothing is saved or sent anywhere: it keeps only the name of the app in front right now, in memory. It works on Windows for now.
+
 ### Music with your mascot
 
 Right click your mascot (or choose **Play music** in its actions circle, or **Music player…** in the tray menu) and a small player opens beside it. From the circle, the music starts and the player opens with one click. Press play and your mascot puts on headphones, bobs to the beat and hums the tune, with its mouth moving on every sung note.
@@ -231,7 +259,8 @@ More about it:
 - **Sing along.** Your mascot sings the tune without words. Turn it off and an instrument plays the tune instead: a saxophone at night, a whistle on a sunny day, a piano when you focus.
 - **Settings** (in **Change mascot…**): volume, singing, repeat, shuffle, and the ambience (rain, cafe, vinyl crackle only, or none).
 - **Save as audio file** writes the current track as a WAV file wherever you choose.
-- **Other players.** When Spotify, a browser or another player plays music, your mascot puts on headphones and moves along. The mini player shows the song and has play, pause and next for it. This uses the system's media controls (the same ones your media keys use), needs no sign in, and the song name goes nowhere. You can turn it off in the settings. Hatchling does not stream music from Spotify or any other service, and its own music does not show up in the system's media controls yet, so the media keys do not steer it.
+- **Other players.** When Spotify, a browser or another player plays music, your mascot puts on headphones and moves along. The mini player shows the song and has play, pause and next for it. This uses the system's media controls (the same ones your media keys use), needs no sign in, and the song name goes nowhere. You can turn it off in the settings. Hatchling does not stream music from Spotify or any other service.
+- **Media keys (Windows).** While Hatchling music plays, it shows in the system's media controls with the track name and Hatchling, and the keyboard's play and pause, next and previous keys steer it. After a pause the keys stay with Hatchling for two minutes, so play brings the music back; after that, and whenever Hatchling music is off, the keys belong to your other players again.
 
 The player stays open while you use other apps. It closes with its close button, with Escape, or when you click or right click your mascot again.
 

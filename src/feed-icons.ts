@@ -122,6 +122,11 @@ const P: Record<string, string> = {
   ring: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 8 8"/>',
   // Two mascots, one turning into the other: Switch mascot.
   swap: '<path d="M8.5 4c2.8 0 4.5 2.300 4.5 6s-1.700 6-4.500 6S4 13.700 4 10s1.700-6 4.500-6z"/><path d="M15.5 8.3c2.700.400 4.500 2.700 4.500 6.200 0 3.700-1.700 5.500-4.500 5.500-1.800 0-3.200-.800-3.900-2.300"/><path d="M7.200 9.500v.300"/><path d="M9.800 9.500v.300"/>',
+  // A clipboard with lines on it.
+  clipboard: '<rect x="5.5" y="4" width="13" height="17" rx="2.5"/><path d="M9 4.6v-.8A1.8 1.8 0 0 1 10.8 2h2.4A1.8 1.8 0 0 1 15 3.8v.8"/><path d="M9 11h6"/><path d="M9 15h4"/>',
+  camera: '<path d="M3.5 8.5A2.5 2.5 0 0 1 6 6h1.8l1.5-2.2h5.4L16.2 6H18a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z"/><circle cx="12" cy="12.5" r="3.5"/>',
+  // An arrow out of a box: open it in its own app.
+  open: '<path d="M14 4h6v6"/><path d="m20 4-8.5 8.5"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>',
   // Six dots: this can be dragged.
   grip: '<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',
 };
