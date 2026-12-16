@@ -279,6 +279,17 @@ export class MascotMusic {
       return; // nothing of ours is showing
     }
     if (m.state !== "idle") return; // a move has its own face
+    if (!this.host.free()) {
+      // Something else has the mascot (a drag, a film): let go of the singing face once, then leave its face alone.
+      if (face.expression.startsWith("sing-")) {
+        try {
+          face.setExpression("neutral", true);
+        } catch {
+          /* leave it */
+        }
+      }
+      return;
+    }
     if (face.expression !== key) {
       try {
         face.setExpression(key, true);
