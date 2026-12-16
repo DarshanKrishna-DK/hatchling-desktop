@@ -156,7 +156,8 @@ pub fn open_player(app: &AppHandle, open: Option<bool>) {
     }
 }
 
-/// Where the player sits: centred over the mascot, or under it when there is no room above.
+/// Where the player sits: centred over the mascot, or under it when there is no room above,
+/// and never off the screen.
 /// `height` is the player window's height in logical pixels.
 fn placement(app: &AppHandle, height: f64) -> Option<(PhysicalPosition<i32>, &'static str)> {
     let pet = app.get_webview_window(PET)?;
@@ -173,10 +174,16 @@ fn placement(app: &AppHandle, height: f64) -> Option<(PhysicalPosition<i32>, &'s
     let max_x = (wa.position.x + wa.size.width as i32 - w).max(min_x);
     let x = (pos.x + size.width as i32 / 2 - w / 2).clamp(min_x, max_x);
     let above = pos.y - h + overlap;
+    let below = pos.y + size.height as i32 - overlap;
+    let bottom = wa.position.y + wa.size.height as i32;
     if above >= wa.position.y {
         Some((PhysicalPosition::new(x, above), "above"))
+    } else if below + h <= bottom {
+        Some((PhysicalPosition::new(x, below), "below"))
     } else {
-        Some((PhysicalPosition::new(x, pos.y + size.height as i32 - overlap), "below"))
+        // No room on either side (a tall player, a mascot in the middle of a small screen):
+        // stay on the screen, at its top, and cover a little more of the mascot.
+        Some((PhysicalPosition::new(x, wa.position.y), "above"))
     }
 }
 

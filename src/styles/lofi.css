@@ -116,8 +116,9 @@ body[data-place="below"] {
 .player[data-place="below"].closing {
   transform: scale(0.9) translateY(-8px);
 }
-/* The rows follow the card in, one after the other. */
+/* The rows follow the card in, one after the other. No row may make the card wider than it is. */
 .player > * {
+  min-width: 0;
   opacity: 0;
   transform: translateY(6px);
 }
