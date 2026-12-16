@@ -91,6 +91,8 @@ If your computer is set to reduce motion (Windows: Settings > Accessibility > Vi
 
 Click your mascot and its actions open around it. Ctrl + Alt + H with nothing selected opens the same circle where your cursor is. Pick with the mouse, the arrow keys and Enter, or the number next to an action. Esc closes it.
 
+The circle and the cards it opens stay open while you work in other apps; nothing closes by itself. Click your mascot again to close everything at once: it then goes back to its place. A card's own close button closes only that card, and Esc closes the card in front. While something is open, your mascot stays put: it does not walk, nap or wander off.
+
 - Up to 6 actions sit around the mascot. To start with these are **Stay here**, **Pick files**, **Paste**, **Play music**, **Make** and **Dance**.
 - The dots open a list of everything else: Pick folder, Workbench, Wave, Nap, Walk, Watch with me, Wander, Change mascot, Settings and Hide.
 - In the settings window, under **Actions circle**, choose which actions are pinned and their order (drag a row, or use the up and down arrow keys). **Put my most used actions first** sorts the pinned ones by how often you use them. The count stays on this computer and is never sent anywhere.
@@ -171,7 +173,7 @@ What it cannot do: it hears the sound, it does not see the picture, so a silent 
 
 ### Music with your mascot
 
-Right click your mascot (or choose **Play music** in its actions circle, or **Music player…** in the tray menu) and a small player opens beside it. Press play and your mascot puts on headphones, bobs to the beat and hums the tune, with its mouth moving on every sung note.
+Right click your mascot (or choose **Play music** in its actions circle, or **Music player…** in the tray menu) and a small player opens beside it. From the circle, the music starts and the player opens with one click. Press play and your mascot puts on headphones, bobs to the beat and hums the tune, with its mouth moving on every sung note.
 
 **66 tracks in 11 moods.** Each mood is its own kind of music, not one sound with a new name:
 
@@ -209,7 +211,7 @@ More about it:
 - **Save as audio file** writes the current track as a WAV file wherever you choose.
 - **Other players.** When Spotify, a browser or another player plays music, your mascot puts on headphones and moves along. The mini player shows the song and has play, pause and next for it. This uses the system's media controls (the same ones your media keys use), needs no sign in, and the song name goes nowhere. You can turn it off in the settings. Hatchling does not stream music from Spotify or any other service, and its own music does not show up in the system's media controls yet, so the media keys do not steer it.
 
-The player closes when you click somewhere else or press Escape.
+The player stays open while you use other apps. It closes with its close button, with Escape, or when you click or right click your mascot again.
 
 ### Using your own mascot
 
