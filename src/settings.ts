@@ -532,6 +532,7 @@ const circleMore = $("circle-more");
 const circleStatus = $("circle-status");
 const circleSmart = $<HTMLButtonElement>("circle-smart");
 const stayToggle = $<HTMLButtonElement>("stay-toggle");
+const dockToggle = $<HTMLButtonElement>("dock-toggle");
 const CIRCLE_MAX = 6;
 /** The row to put the keyboard back on after the list is drawn again. */
 let circleFocus = -1;
@@ -618,6 +619,9 @@ function renderCircle() {
   circleSmart.setAttribute("aria-checked", String(settings.circleSmart));
   stayToggle.setAttribute("aria-checked", String(settings.stay));
   document.querySelectorAll<HTMLButtonElement>("[data-wander]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.wander === settings!.wander)));
+  document.querySelectorAll<HTMLButtonElement>("[data-screens]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.screens === settings!.screens)));
+  $("dock-row").hidden = !settings.mac;
+  dockToggle.setAttribute("aria-checked", String(settings.hideDock));
 }
 
 /** Drag a row to a new place in the list. The other rows slide out of its way. */
@@ -679,6 +683,23 @@ document.querySelectorAll<HTMLButtonElement>("[data-wander]").forEach((b) =>
     void invoke("set_wander", { level }).catch(() => {});
   }),
 );
+
+document.querySelectorAll<HTMLButtonElement>("[data-screens]").forEach((b) =>
+  b.addEventListener("click", () => {
+    if (!settings) return;
+    const mode = b.dataset.screens === "one" ? "one" : "all";
+    settings = { ...settings, screens: mode };
+    renderCircle();
+    void invoke("set_screens", { mode }).catch(() => {});
+  }),
+);
+dockToggle.addEventListener("click", () => {
+  if (!settings) return;
+  const on = !settings.hideDock;
+  settings = { ...settings, hideDock: on };
+  renderCircle();
+  void invoke("set_hide_dock", { on }).catch(() => {});
+});
 
 // ---------- Start ----------
 

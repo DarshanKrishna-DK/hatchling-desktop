@@ -34,10 +34,11 @@ test("the app's own moves leave no window in which a move counts as a drag", () 
   assert.ok(!src.includes("selfMoveUntil"), "the timed guard is gone: home does not listen to moves at all");
 });
 
-test("home is set in four places, and nowhere else", () => {
+test("home is set in five places, and nowhere else", () => {
   const uses = [...src.matchAll(/\bsetHome\b/g)].length;
-  // The function itself, a walk that finds no home yet, the drop, Stay here, and the first start.
-  assert.equal(uses, 5, "a new setHome call needs a look: is it the user's own doing?");
+  // The function itself, a walk that finds no home yet, the drop, Stay here, the first start, and
+  // a screen that went away with home on it (keepOnScreen: home comes to the nearest screen).
+  assert.equal(uses, 6, "a new setHome call needs a look: is it the user's own doing?");
   assert.match(blockAfter("function onDropped(p: { x: number; y: number })"), /setHome\(p\)/);
   assert.match(blockAfter("if (stayOn)"), /setHome/);
 });

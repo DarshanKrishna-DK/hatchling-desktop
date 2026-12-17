@@ -10,6 +10,12 @@ export interface Settings {
   stay: boolean;
   /** How much the mascot strolls when it may. */
   wander: "never" | "sometimes" | "often";
+  /** Walks go across all screens ("all") or stay on the one the mascot is on ("one"). */
+  screens: "all" | "one";
+  /** macOS: no Dock icon, the menu bar icon only. */
+  hideDock: boolean;
+  /** Running on macOS (some settings show there only). */
+  mac: boolean;
   /** Where the user put the mascot (corner of its box, physical pixels). */
   home: [number, number] | null;
   /** The actions pinned around the mascot, in order. */
