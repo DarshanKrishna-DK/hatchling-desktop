@@ -1082,7 +1082,45 @@ const ZOOM = 1.3;
 // The engine (get-hatchling 0.6.1 and later) places the badge a few px under the feet it
 // measured at rest, so the window does nothing more here.
 
+// ---------- Sharp on every display ----------
+// The engine reads devicePixelRatio once, when it makes the stage, and never again. If the
+// window was made before Windows applied the display scale (at sign-in, on another monitor,
+// after a scale change or a dock), the mascot was drawn at that old ratio for the whole
+// session and stretched to fit: blurry. Follow the ratio instead, capped at 2 (at 125 % that is
+// 225 by 225 drawn pixels for the 180 px stage: one drawn pixel per screen pixel).
+const wantRatio = () => Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+
+function syncPixelRatio() {
+  const s = stage();
+  const r = s?.renderer;
+  if (!s || !r || !s.resize) return;
+  const want = wantRatio();
+  if (Math.abs(r.getPixelRatio() - want) < 0.001) return;
+  r.setPixelRatio(want);
+  const canvas = el.shadowRoot?.querySelector("canvas");
+  const box = canvas?.getBoundingClientRect();
+  if (box && box.width && box.height) s.resize(box.width, box.height);
+  s.renderFrame();
+  hitSoon(40);
+}
+
+function watchPixelRatio() {
+  // A resolution query matches only the current ratio, so it fires once when the ratio changes.
+  const q = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+  q.addEventListener(
+    "change",
+    () => {
+      syncPixelRatio();
+      watchPixelRatio();
+    },
+    { once: true },
+  );
+}
+watchPixelRatio();
+window.addEventListener("resize", () => syncPixelRatio());
+
 el.addEventListener("hatchling:ready", () => {
+  syncPixelRatio();
   stage()?.setZoom?.(ZOOM);
   const id = el.getAttribute("mascot-id");
   if (id && el.recipe) {

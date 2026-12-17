@@ -104,6 +104,10 @@ export interface StageLike {
   start(): void;
   stop(): void;
   renderFrame(): void;
+  /** Redraw at a new size in CSS pixels (renderer, post-processing and camera). */
+  resize?(width: number, height: number): void;
+  /** The three.js renderer. Its pixel ratio is fixed when the stage is made. */
+  renderer?: { getPixelRatio(): number; setPixelRatio(ratio: number): void };
   /** Camera distance multiplier (1 = framed shot). Optional in older engines. */
   setZoom?(factor: number): void;
   /** Make the eyes and head follow a point in the 3D scene; null lets go. */
