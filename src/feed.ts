@@ -145,6 +145,8 @@ export interface CircleState {
   music: boolean;
 }
 
+/** A Mac: no colour pick there yet (see `native::can_pick_colour`). */
+const MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
 const WANDER_NAMES = { never: "Never", sometimes: "Now and then", often: "Often" } as const;
 
 /** `held`: nothing of the circle is up, but the music player is open, so the mascot stays out. */
@@ -768,7 +770,7 @@ export function initFeed(host: FeedHost) {
       lofi: c.music
         ? { label: "Music player", hint: "Playing. Moods, tracks and volume", icon: "music", run: openMusic }
         : { label: "Play music", hint: "Music for your mood, made on this computer", icon: "music", run: openMusic },
-      make: { label: "Make", hint: "A QR code, a password or a colour", icon: "make", run: () => void openMake(reopen) },
+      make: { label: "Make", hint: MAC ? "A QR code or a password" : "A QR code, a password or a colour", icon: "make", run: () => void openMake(reopen) },
       remind: { label: "Remind me", hint: "I remind you at the time you pick", icon: "bell", run: () => host.open("remind") },
       focus: focusItem(reopen),
       summary: { label: "Today", hint: "What we did today", icon: "sun", run: () => host.open("summary") },

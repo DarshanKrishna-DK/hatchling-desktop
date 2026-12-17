@@ -11,7 +11,11 @@
 //! physical pixels, and the area is sent back as fractions of that screen, so the scale of the
 //! page never touches the pixels that are saved.
 //!
-//! Everything stays on this computer. Capture needs Windows for now.
+//! macOS: steps 2 and 3 are the system's own `screencapture -i` (drag over an area, Space for a
+//! window, Esc cancels), which writes a PNG to a folder of our own under the temp folder. The
+//! picture is then saved and copied as on Windows. macOS asks once for Screen Recording.
+//!
+//! Everything stays on this computer.
 
 use crate::{PET, SETTINGS, access, pet, state};
 use serde::{Deserialize, Serialize};
@@ -20,12 +24,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager};
+#[cfg(not(target_os = "macos"))]
+use tauri::{PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 
 pub const DEFAULT_SHORTCUT: &str = "Ctrl+Alt+S";
-pub const SUPPORTED: bool = cfg!(windows);
+pub const SUPPORTED: bool = cfg!(any(windows, target_os = "macos"));
 const OVERLAY: &str = "shot-";
 
 /// Saved in config.json under `shot`.
@@ -188,7 +194,7 @@ fn capture(x: i32, y: i32, w: u32, h: u32) -> Option<Vec<u8>> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn capture(_x: i32, _y: i32, _w: u32, _h: u32) -> Option<Vec<u8>> {
     None
 }
@@ -250,6 +256,58 @@ fn begin(app: &AppHandle) -> Result<(), String> {
     }
     // Give the screen a moment to draw without them.
     std::thread::sleep(Duration::from_millis(220));
+    #[cfg(target_os = "macos")]
+    {
+        let _ = run;
+        pick_on_mac(app)
+    }
+    #[cfg(not(target_os = "macos"))]
+    cover_screens(app, run)
+}
+
+/// macOS: the system's own area picker, `screencapture -i`. Blocks until the user picks or
+/// cancels (the caller is already on a thread of its own).
+#[cfg(target_os = "macos")]
+fn pick_on_mac(app: &AppHandle) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let dir = std::env::temp_dir().join(format!("hatchling-shot-{}", std::process::id()));
+    if std::fs::create_dir_all(&dir).is_err() {
+        end(app);
+        return Err("I could not take a picture of the screen.".into());
+    }
+    let file = dir.join("pick.png");
+    let _ = std::fs::remove_file(&file);
+    // -i: pick an area (Space picks a window, Esc cancels). -x: no camera sound, the mascot
+    // makes its own. -t png: the kind of file.
+    let ran = Command::new("/usr/sbin/screencapture")
+        .args(["-i", "-x", "-t", "png"])
+        .arg(&file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let picked = ran.is_ok().then(|| image::open(&file).ok()).flatten().map(|i| i.to_rgba8());
+    let _ = std::fs::remove_dir_all(&dir);
+    if ran.is_err() {
+        end(app);
+        return Err("I could not take a picture of the screen.".into());
+    }
+    match picked {
+        Some(img) => {
+            end(app);
+            let _ = app.emit_to(PET, "shot:snap", ());
+            deliver(app, img);
+        }
+        // Esc, or a click without an area: nothing was written.
+        None => cancel(app),
+    }
+    Ok(())
+}
+
+/// Windows: capture every screen and cover each with a window that shows its capture.
+#[cfg(not(target_os = "macos"))]
+fn cover_screens(app: &AppHandle, run: u64) -> Result<(), String> {
+    let st = shot(app);
     let monitors = app.available_monitors().unwrap_or_default();
     let mut frames = Vec::new();
     for m in &monitors {
@@ -375,14 +433,22 @@ pub fn shot_take(app: AppHandle, index: usize, area: Option<[f64; 4]>) -> Result
         let _ = app.emit_to(PET, "shot:failed", "I could not make the picture.");
         return Ok(());
     };
-    let Some(dir) = folder(&app).filter(|d| std::fs::create_dir_all(d).is_ok()) else {
+    deliver(&app, img);
+    Ok(())
+}
+
+/// Save the picture in Pictures/Hatchling, copy it and hand the mascot its card.
+fn deliver(app: &AppHandle, img: image::RgbaImage) {
+    let st = shot(app);
+    let (w, h) = img.dimensions();
+    let Some(dir) = folder(app).filter(|d| std::fs::create_dir_all(d).is_ok()) else {
         let _ = app.emit_to(PET, "shot:failed", "I could not find your Pictures folder.");
-        return Ok(());
+        return;
     };
     let path = free_path(&dir, &file_name(now_local()));
     if save_png(&img, &path).is_err() {
         let _ = app.emit_to(PET, "shot:failed", "I could not save the picture.");
-        return Ok(());
+        return;
     }
     let copied = crate::feed::native::copy_image(&img);
     let thumb = crate::feed::images::thumb_of(&image::DynamicImage::ImageRgba8(img), 360);
@@ -402,7 +468,6 @@ pub fn shot_take(app: AppHandle, index: usize, area: Option<[f64; 4]>) -> Result
             "copied": copied,
         }),
     );
-    Ok(())
 }
 
 fn save_png(img: &image::RgbaImage, path: &Path) -> Result<(), String> {

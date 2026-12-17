@@ -75,12 +75,16 @@ pub fn init_worker_thread() {
     }
 }
 
+/// Can this computer read the words in a picture? Windows only for now: the macOS side
+/// (Vision) is still a stub, so on a Mac the actions that need it are not offered at all.
 pub fn can_ocr() -> bool {
-    cfg!(any(windows, target_os = "macos"))
+    cfg!(windows)
 }
 
+/// Can this computer draw PDF pages? Windows only for now, as `can_ocr` (PDFKit on a Mac is
+/// still a stub).
 pub fn can_render_pdf() -> bool {
-    cfg!(any(windows, target_os = "macos"))
+    cfg!(windows)
 }
 
 const NO_OCR: &str = "Reading text in pictures is not available on this computer.";
@@ -266,6 +270,11 @@ pub fn copy_image(img: &image::RgbaImage) -> bool {
     }
     let data = arboard::ImageData { width: img.width() as usize, height: img.height() as usize, bytes: std::borrow::Cow::Borrowed(img.as_raw()) };
     arboard::Clipboard::new().and_then(|mut c| c.set_image(data)).is_ok()
+}
+
+/// Can this computer read the colour under the cursor (`cursor_dot`)? Windows only for now.
+pub fn can_pick_colour() -> bool {
+    cfg!(windows)
 }
 
 /// Where the cursor is (physical pixels) and the colour of the one dot of the screen under it.

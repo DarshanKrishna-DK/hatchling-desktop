@@ -594,7 +594,7 @@ fn push_docs(out: &mut Vec<Action>, item: &Item) {
 /// Do one action. Inputs are never changed.
 /// Things made from a few words, with no file fed: the Make page of the actions circle.
 pub fn make_actions() -> Vec<Action> {
-    vec![
+    let mut out = vec![
         action("make.qr", "QR code", "A QR code of a link or some text", "qr", vec![OptSpec::Text { id: "text", label: "Link or text", placeholder: "https://", hint: "Leave it empty to use what you copied", secret: false, optional: true }]),
         action(
             "make.password",
@@ -603,8 +603,12 @@ pub fn make_actions() -> Vec<Action> {
             "key",
             vec![choice("length", "How long", "20", &[("12", "12"), ("16", "16"), ("20", "20"), ("32", "32")]), choice("kind", "Made of", "all", &[("all", "All signs"), ("plain", "No signs"), ("pin", "Numbers")])],
         ),
-        action("make.colour", "Colour pick", "Point at a colour on the screen and hold still", "pipette", vec![]),
-    ]
+    ];
+    // Reading a dot of the screen is Windows only for now (`native::cursor_dot`).
+    if native::can_pick_colour() {
+        out.push(action("make.colour", "Colour pick", "Point at a colour on the screen and hold still", "pipette", vec![]));
+    }
+    out
 }
 
 pub fn run(action: &str, inputs: &[PathBuf], options: &Value, ctx: &Ctx) -> Res<Outcome> {
