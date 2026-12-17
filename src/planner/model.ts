@@ -300,11 +300,12 @@ export function roundLabel(t: FocusTimer): string | null {
 
 /** The card at a switch in rounds: title, line and what the break is called. */
 export function switchText(sw: RoundSwitch, t: FocusTimer): { title: string; line: string } {
-  const minutes = Math.max(1, Math.round(t.totalMs / 60_000));
+  const n = Math.max(1, Math.round(t.totalMs / 60_000));
+  const minutes = n === 1 ? "1 minute" : `${n} minutes`;
   if (sw === "finished") return { title: "Rounds done", line: "All your rounds are done. Well done." };
-  if (sw === "work") return { title: `Round ${t.round ?? 1} of ${t.rounds ?? 1}`, line: `Back to focus for ${minutes} minutes.` };
+  if (sw === "work") return { title: `Round ${t.round ?? 1} of ${t.rounds ?? 1}`, line: `Back to focus for ${minutes}.` };
   const long = sw === "longbreak";
-  return { title: long ? "Long break" : "Short break", line: `Round ${t.round ?? 1} of ${t.rounds ?? 1} is done. Rest for ${minutes} minutes.` };
+  return { title: long ? "Long break" : "Short break", line: `Round ${t.round ?? 1} of ${t.rounds ?? 1} is done. Rest for ${minutes}.` };
 }
 
 // ---------- Break nudges ----------

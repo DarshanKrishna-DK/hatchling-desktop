@@ -56,6 +56,9 @@ test("the switch cards say plainly what happens", () => {
   assert.equal(switchText("longbreak", { ...t, totalMs: 15 * 60_000, round: 4 }).title, "Long break");
   assert.equal(switchText("work", timer({ round: 3, rounds: 4 })).title, "Round 3 of 4");
   assert.equal(switchText("finished", t).title, "Rounds done");
+  // A one minute break is "1 minute", not "1 minutes".
+  assert.equal(switchText("break", { ...t, totalMs: 60_000 }).line, "Round 2 of 4 is done. Rest for 1 minute.");
+  assert.equal(switchText("work", timer({ totalMs: 5 * 60_000, round: 2, rounds: 2 })).line, "Back to focus for 5 minutes.");
   for (const sw of ["break", "longbreak", "work", "finished"]) {
     const x = switchText(sw, t);
     assert.ok(!/[—–]|n't|'s|'re|'ll/.test(x.title + x.line), "no dashes or contractions");
