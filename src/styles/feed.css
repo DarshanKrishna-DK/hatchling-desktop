@@ -248,8 +248,10 @@
   position: absolute;
   top: 31px;
   left: 0;
-  width: 80px;
-  margin-left: -40px;
+  /* Room for two short words on one line ("Music player", "Watch with me"): a label that
+     wrapped hung down onto the number of the button below it. */
+  width: 100px;
+  margin-left: -50px;
   display: flex;
   justify-content: center;
   pointer-events: none;

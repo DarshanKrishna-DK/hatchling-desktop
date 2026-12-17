@@ -632,12 +632,13 @@
   height: 100%;
   object-fit: cover;
 }
-.feed .feed-item.row.primary .feed-row-name::after {
+/* Only the mascot in use is "on now"; elsewhere the first choice is just the suggested one. */
+.feed .feed-ring[data-page="switch"] .feed-item.row.primary .feed-row-name::after {
   content: " · on now";
   color: var(--faint);
   font-weight: 500;
 }
-.feed .feed-item.row.primary.focus .feed-row-name::after {
+.feed .feed-ring[data-page="switch"] .feed-item.row.primary.focus .feed-row-name::after {
   color: rgb(251 250 248 / 0.7);
 }
 

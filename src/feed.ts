@@ -1332,6 +1332,7 @@ export function initFeed(host: FeedHost) {
       const slot = h("div", "feed-slot");
       slot.dataset.x = s.x.toFixed(1);
       slot.dataset.y = s.y.toFixed(1);
+      slot.dataset.i = String(i);
       const b = h("button", `feed-item${item.pill ? " pill" : ""}${item.primary ? " primary" : ""}${item.quiet ? " quiet" : ""}${item.on ? " on" : ""}`);
       if (item.on !== undefined) b.setAttribute("aria-pressed", String(item.on));
       b.type = "button";
@@ -1381,6 +1382,33 @@ export function initFeed(host: FeedHost) {
     window.clearTimeout(ringTimer);
     ringTimer = window.setTimeout(() => ringEl === ring && phase === "ring" && void setStage("parts", ringParts()), reduced() ? 200 : 520 + list.length * 34);
   }
+
+  /**
+   * The button that will stand at (x, y) once the fan has bloomed, or -1. While the buttons fly
+   * out they are not yet where they are drawn to end up, so a quick click on that spot (More the
+   * moment the circle shows) found no button and was lost. It now counts for the button that is
+   * on its way there.
+   */
+  function landingAt(x: number, y: number): number {
+    if (!ringEl) return -1;
+    const cx = parseFloat(layer.style.getPropertyValue("--cx"));
+    const cy = parseFloat(layer.style.getPropertyValue("--cy"));
+    if (!Number.isFinite(cx) || !Number.isFinite(cy)) return -1;
+    for (const slot of ringEl.querySelectorAll<HTMLElement>(".feed-slot")) {
+      const i = Number(slot.dataset.i);
+      const reach = items[i]?.primary ? 34 : 31;
+      if (Math.hypot(x - (cx + Number(slot.dataset.x)), y - (cy + Number(slot.dataset.y))) <= reach) return i;
+    }
+    return -1;
+  }
+
+  document.addEventListener("click", (e) => {
+    if (phase !== "ring" || !ringEl || e.button !== 0) return;
+    const t = e.target as Element | null;
+    if (t?.closest?.(".feed-item, .feed-field, .feed-list") || (t && el.contains(t))) return;
+    const i = landingAt(e.clientX, e.clientY);
+    if (i >= 0) choose(i);
+  });
 
   /** The rectangles the fan takes on the stage: each button with its label, the list, the field and the caption. */
   function ringParts(): number[][] {

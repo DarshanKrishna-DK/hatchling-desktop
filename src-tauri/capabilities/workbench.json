@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "workbench",
+  "description": "The workbench closes itself when Esc is pressed. Only that window may close itself from its page.",
+  "windows": ["workbench"],
+  "permissions": ["core:window:allow-close"]
+}

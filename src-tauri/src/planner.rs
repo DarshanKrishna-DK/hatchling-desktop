@@ -172,7 +172,7 @@ fn forget_pending(app: &AppHandle, id: &str) {
 
 // ---------- Going off ----------
 
-fn notify(app: &AppHandle, title: &str, body: &str) {
+pub(crate) fn notify(app: &AppHandle, title: &str, body: &str) {
     let _ = app.notification().builder().title(title).body(body).show();
 }
 

@@ -772,11 +772,22 @@ fn check_for_update(app: &AppHandle, by_user: bool) {
     });
     match result {
         Ok(Some(update)) => {
+            let version = update.version.clone();
             *state(app).pending_update.lock().unwrap() = Some(update);
             set_update_text(app, "Install the update and restart", true);
+            if by_user {
+                planner::notify(app, "Hatchling Desktop", &format!("Version {version} is ready. Choose Install the update and restart in the tray menu."));
+            }
         }
-        Ok(None) if by_user => flash_update_text(app, "You have the latest version"),
-        Err(_) if by_user => flash_update_text(app, "Could not check for updates"),
+        // The answer also goes in the menu, but the menu has closed by then: say it where it is seen.
+        Ok(None) if by_user => {
+            flash_update_text(app, "You have the latest version");
+            planner::notify(app, "Hatchling Desktop", "You have the latest version.");
+        }
+        Err(_) if by_user => {
+            flash_update_text(app, "Could not check for updates");
+            planner::notify(app, "Hatchling Desktop", "Could not check for updates. Check your connection and try again.");
+        }
         _ => {}
     }
 }

@@ -127,7 +127,12 @@ pub fn card(input: &Path, ctx: &Ctx) -> Res<Outcome> {
                 rows.push(row("Picture size", if mp >= 0.1 { format!("{w} x {h} ({mp:.1} megapixels)") } else { format!("{w} x {h}") }));
             }
             if let Some(color) = image::ImageReader::open(input).ok().and_then(|r| r.with_guessed_format().ok()).and_then(|r| r.into_decoder().ok()).map(|d| image::ImageDecoder::color_type(&d)) {
-                let what = match (color.has_color(), color.has_alpha()) {
+                // Many pictures keep room for see-through dots and use none (screenshots, most
+                // PNGs saved by apps): say so only when some dot really is see-through. Very large
+                // pictures are not read through for this.
+                let small = images::dimensions(input).is_some_and(|(w, h)| (w as u64) * (h as u64) <= 40_000_000);
+                let see_through = color.has_alpha() && (!small || images::load(input).map_or(true, |img| images::has_real_alpha(&img)));
+                let what = match (color.has_color(), see_through) {
                     (true, true) => "Colour, with see-through parts",
                     (true, false) => "Colour",
                     (false, true) => "Grey, with see-through parts",
@@ -187,6 +192,11 @@ mod tests {
         assert_eq!(detail(&report, "Name"), "Ends in .txt, but the inside is PNG");
         assert_eq!(detail(&report, "Picture size"), "640 x 480 (0.3 megapixels)");
         assert_eq!(detail(&report, "Colours"), "Colour, with see-through parts, 32 bits a dot");
+        // Room for see-through dots, but every dot solid: not called see-through.
+        let solid = dir.path("solid.png");
+        image::RgbaImage::from_pixel(64, 48, image::Rgba([1, 2, 3, 255])).save_with_format(&solid, image::ImageFormat::Png).unwrap();
+        let solid_out = run_now("any.info", &[solid], json!({})).unwrap();
+        assert_eq!(detail(&solid_out.report.unwrap(), "Colours"), "Colour, 32 bits a dot");
         assert!(detail(&report, "Size").ends_with("bytes)") || detail(&report, "Size").ends_with("bytes"));
         // The dates read like "16 Dec 2026, 14:03".
         let changed = detail(&report, "Changed");
