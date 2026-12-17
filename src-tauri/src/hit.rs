@@ -32,8 +32,16 @@
 //! music notes. A WebView2 window is not a per-pixel layered window, so Windows cannot hit
 //! test it by alpha either, and WM_NCHITTEST's HTTRANSPARENT only passes a press to windows of
 //! the same thread, never to the app behind.
-//! Elsewhere the switch is left alone (a file dragged over the window must still land on it,
-//! and there is no way to see a drag coming there); the page ignores clicks off the mascot.
+//!
+//! macOS: the same loop flips the same switch (the window's ignoresMouseEvents), so the empty
+//! parts of the box let clicks through there too. There is no hook (a press that comes in the
+//! same frame as the cursor can land behind) and no way to see a file drag coming, so a file
+//! dragged over the box lands when it reaches the mascot as drawn (that takes the mouse) and
+//! passes through beside it. While the user drags the mascot, the switch is left as it is.
+//! The cursor comes from AppKit scaled by the main screen, the window by its own screen, so the
+//! cursor is put into the window's scale first (`cursor_in_window_scale`).
+//!
+//! Elsewhere (Linux) the switch is left alone; the page ignores clicks off the mascot.
 
 use crate::feeding::{self, Stage, BOX_H, BOX_W};
 use crate::{PET, pet, state};
@@ -391,6 +399,24 @@ fn button_down() -> bool {
 /// in there, and seldom outside.
 const CLOSE: f64 = 90.0;
 
+/// The loop switches the window between taking the mouse and letting it through here.
+const SWITCHES: bool = cfg!(any(windows, target_os = "macos"));
+
+/// The user is dragging the mascot right now (from the page's word until the drop is told).
+fn dragging_mascot(app: &AppHandle) -> bool {
+    hit_state(app).is_some_and(|s| s.drag.lock().map(|d| d.is_some()).unwrap_or(false))
+}
+
+/// A cursor position that is physical pixels at the main screen's scale (`main`), as AppKit
+/// gives it, in physical pixels at the window's scale (`window`), as its position is given.
+/// Both are logical points times a scale, so one divide and one multiply.
+pub fn cursor_in_window_scale(x: f64, y: f64, main: f64, window: f64) -> (f64, f64) {
+    if main <= 0.0 || window <= 0.0 || main == window {
+        return (x, y);
+    }
+    (x / main * window, y / main * window)
+}
+
 /// Follow the cursor and switch the window between taking the mouse and letting it through.
 pub fn spawn(app: &AppHandle) {
     app.manage(HitState::default());
@@ -402,6 +428,9 @@ pub fn spawn(app: &AppHandle) {
         // The window starts by taking the mouse (the page is not up yet).
         let mut taking = true;
         let mut close = true;
+        // macOS: the main screen's scale, looked up about once a second (it rarely changes).
+        let mut main_scale: Option<f64> = None;
+        let mut ticks: u32 = 0;
         loop {
             std::thread::sleep(Duration::from_millis(if close { 16 } else { 90 }));
             if state(&app).hidden.load(Ordering::SeqCst) || !crate::access::unlocked(&app) {
@@ -421,6 +450,17 @@ pub fn spawn(app: &AppHandle) {
             }
             let Some(win) = pet(&app) else { continue };
             let (Ok(c), Ok(w), Some(b), Ok(f)) = (app.cursor_position(), win.outer_position(), feeding::box_position(&app, &win), win.scale_factor()) else { continue };
+            ticks = ticks.wrapping_add(1);
+            if cfg!(target_os = "macos") && (main_scale.is_none() || ticks % 60 == 0) {
+                main_scale = app.primary_monitor().ok().flatten().map(|m| m.scale_factor());
+            }
+            let c = match main_scale {
+                Some(main) if cfg!(target_os = "macos") => {
+                    let (x, y) = cursor_in_window_scale(c.x, c.y, main, f);
+                    tauri::PhysicalPosition::new(x, y)
+                }
+                _ => c,
+            };
             // The cursor from the corner of the box and of the window, in logical pixels.
             let (x, y) = ((c.x - b.0 as f64) / f, (c.y - b.1 as f64) / f);
             let (wx, wy) = ((c.x - w.x as f64) / f, (c.y - w.y as f64) / f);
@@ -432,7 +472,9 @@ pub fn spawn(app: &AppHandle) {
                 on_mascot: on,
                 on_part: parts.iter().any(|r| wx >= r[0] - 1.0 && wy >= r[1] - 1.0 && wx < r[0] + r[2] + 1.0 && wy < r[1] + r[3] + 1.0),
                 file_drag: close && feeding::file_drag_in_progress(&app),
-                button_down: button_down(),
+                // macOS does not say whether a button is held, but the user's own drag of the
+                // mascot is known: the switch stays as it is until the drop.
+                button_down: button_down() || (cfg!(target_os = "macos") && dragging_mascot(&app)),
                 taking,
             };
             let hooked = TAKEN_BY_HOOK.swap(false, Ordering::SeqCst);
@@ -445,7 +487,7 @@ pub fn spawn(app: &AppHandle) {
             }
             let look = Look { taking, ..look };
             let want = loop_takes(takes_mouse(look), hooked);
-            if cfg!(windows) && want != taking && win.set_ignore_cursor_events(!want).is_ok() {
+            if SWITCHES && want != taking && win.set_ignore_cursor_events(!want).is_ok() {
                 taking = want;
             }
             // Only Windows has the hook that reads this, and only Windows windows have an hwnd.
@@ -779,6 +821,18 @@ mod tests {
         // Starting with cells that are on: a first run of nothing.
         let full = Mask::from_runs(2, 2, 3.0, &[0, 4]).unwrap();
         assert!(full.hit(0.0, 0.0) && full.hit(5.9, 5.9));
+    }
+
+    #[test]
+    fn the_cursor_is_put_in_the_windows_scale() {
+        // Same scale: as it is.
+        assert_eq!(cursor_in_window_scale(300.0, 200.0, 2.0, 2.0), (300.0, 200.0));
+        // Main screen at 2x, the mascot on a 1x screen: the point at 1200, 400 is 600, 200.
+        assert_eq!(cursor_in_window_scale(1200.0, 400.0, 2.0, 1.0), (600.0, 200.0));
+        // And the other way round.
+        assert_eq!(cursor_in_window_scale(600.0, 200.0, 1.0, 2.0), (1200.0, 400.0));
+        // A scale that makes no sense changes nothing.
+        assert_eq!(cursor_in_window_scale(5.0, 6.0, 0.0, 2.0), (5.0, 6.0));
     }
 
     fn look(stage: Stage) -> Look {
