@@ -215,3 +215,11 @@ test("a saved still with nothing drawn in it falls back to the letter tile", asy
   assert.match(feed, /h\("span", "feed-row-pic", item\.letter \?\? ""\)/);
   assert.match(feed, /if \(drawnIn\(img\)\) pic\.classList\.add\("pic-on"\);\s*else img\.remove\(\);/);
 });
+
+test("during focus the music keeps the focused face and does not sing over it", () => {
+  const pet = readFileSync(new URL("../src/pet.ts", import.meta.url), "utf8");
+  assert.match(pet, /restFace: \(\) => \(focusing \? "focused" : "neutral"\)/);
+  const m = readFileSync(new URL("../src/lofi/mascot.ts", import.meta.url), "utf8");
+  assert.match(m, /const rest = this\.host\.restFace\?\.\(\) \?\? "neutral";/);
+  assert.match(m, /this\.notes\.length && rest === "neutral"\)/);
+});

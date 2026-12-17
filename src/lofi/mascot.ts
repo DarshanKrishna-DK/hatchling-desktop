@@ -85,6 +85,11 @@ export interface MascotHost {
   free(): boolean;
   calm(): boolean;
   reduced(): boolean;
+  /**
+   * The face to rest in between notes: "focused" during a focus session, otherwise "neutral".
+   * While it is not "neutral" the mascot does not sing along, so the face stays as it is.
+   */
+  restFace?(): string;
   /** Something changed that needs a few frames drawn. */
   nudge(ms: number): void;
 }
@@ -259,8 +264,9 @@ export class MascotMusic {
   private mouth(m: RigLike, time: number | null) {
     const face = m.face;
     if (!face) return;
-    let key = "neutral";
-    if (time !== null && this.notes.length) {
+    const rest = this.host.restFace?.() ?? "neutral";
+    let key = rest;
+    if (time !== null && this.notes.length && rest === "neutral") {
       const t = time + MOUTH_LEAD;
       while (this.notes.length && this.notes[0].end < t - 0.8) this.notes.shift();
       let vowel: Vowel | null = null;
@@ -283,7 +289,7 @@ export class MascotMusic {
       // Something else has the mascot (a drag, a film): let go of the singing face once, then leave its face alone.
       if (face.expression.startsWith("sing-")) {
         try {
-          face.setExpression("neutral", true);
+          face.setExpression(rest, true);
         } catch {
           /* leave it */
         }

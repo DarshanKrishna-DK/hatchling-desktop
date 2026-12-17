@@ -1284,6 +1284,7 @@ async function main() {
     free: () => !asleep && !hidden && !walking && !dragging && (!feeding || feed.held()) && watchPhase === "off",
     calm: () => calm,
     reduced: () => reduced,
+    restFace: () => (focusing ? "focused" : "neutral"),
     asleep: () => asleep,
     watching: () => watchPhase !== "off",
     nudge: (ms) => bump(ms),
