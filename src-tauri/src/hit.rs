@@ -16,16 +16,16 @@
 //!
 //! The loop can be a few frames late: a cursor that jumps onto the mascot and presses at once
 //! (a touch tap, a pen, remote desktop, an automation tool) would land on the app behind. So a
-//! low-level mouse hook (`press_hook`) also watches left and right button presses, and only
-//! those: when one comes down on the mascot while the window still lets the mouse through, the
-//! window takes the mouse before Windows decides where the press goes. Nothing else is read,
-//! kept or logged, and there is no keyboard hook.
+//! low-level mouse hook (`press_hook`) also looks at where the cursor goes: when it comes onto
+//! the mascot's drawn shape or an open card while the window still lets the mouse through, the
+//! window takes the mouse there and then, before a press can follow. Windows picks the window a
+//! press goes to as the cursor arrives, so taking it at the press itself (0.4.2) was mostly too
+//! late. Leaving is left to the loop. The hook reads only the point and whether it is a move or
+//! a left or right press; nothing is kept or logged, and there is no keyboard hook.
 //!
 //! Letting the mouse through is two styles on Windows, WS_EX_TRANSPARENT and WS_EX_LAYERED
-//! (the window layer sets both). 0.4.1 cleared only the first, and a layered window that never
-//! had its layer set is not hit by the mouse either, so the press still went past. Both are
-//! cleared now. A hidden setting (`pressHook` in config.json) can also send the press again
-//! once the window takes the mouse ("resend"), or turn the hook off ("off").
+//! (the window layer sets both), and the hook clears both. A hidden setting (`pressHook` in
+//! config.json) set to "off" turns the hook off.
 //!
 //! Why a hook and not the window's shape: the window region (SetWindowRgn) also clips what is
 //! drawn, so a region cut to the mascot's hit mask would crop its soft edges, shadow, tag and
@@ -168,7 +168,7 @@ struct Drag {
     last_move: Instant,
 }
 
-/// What the press hook needs to know, kept fresh by the cursor loop. Physical pixels.
+/// What the hook needs to know, kept fresh by the cursor loop. Physical pixels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Geom {
     /// The mascot window.
@@ -177,9 +177,11 @@ pub struct Geom {
     pub box_x: f64,
     pub box_y: f64,
     pub scale: f64,
-    /// The corner of the window on screen (physical pixels).
+    /// The window on screen (physical pixels): a point outside it is never ours.
     pub win_x: f64,
     pub win_y: f64,
+    pub win_w: f64,
+    pub win_h: f64,
     /// What the stage shows, and the open cards and other parts in it (window, logical pixels).
     pub stage: Stage,
     pub parts: Vec<[f64; 4]>,
@@ -187,11 +189,17 @@ pub struct Geom {
     pub taking: bool,
 }
 
-/// Does a press at (`x`, `y`) on screen (physical pixels) land on the mascot, or on an open
-/// card, while the window still lets the mouse through? Only then does the hook step in. The
-/// same places the cursor loop takes the mouse for (see `takes_mouse`).
-pub fn press_needs_taking(g: &Geom, mask: Option<&Mask>, x: i32, y: i32) -> bool {
-    if g.taking || g.scale <= 0.0 {
+/// Is the point (`x`, `y`) on screen (physical pixels) somewhere the window takes the mouse:
+/// the mascot as drawn, an open card, or anywhere while the stage is full? The same places as
+/// the cursor loop (see `takes_mouse`). In the box but off the mascot is not: a click there
+/// goes to the window behind. Only arithmetic, for the hook.
+pub fn on_target(g: &Geom, mask: Option<&Mask>, x: i32, y: i32) -> bool {
+    if g.scale <= 0.0 {
+        return false;
+    }
+    let (x, y) = (x as f64, y as f64);
+    // The quick way out for almost every move on the screen.
+    if x < g.win_x || y < g.win_y || x >= g.win_x + g.win_w || y >= g.win_y + g.win_h {
         return false;
     }
     if g.stage == Stage::Full {
@@ -199,87 +207,53 @@ pub fn press_needs_taking(g: &Geom, mask: Option<&Mask>, x: i32, y: i32) -> bool
     }
     if g.stage == Stage::Parts {
         // As the cursor loop: one pixel of slack around each part.
-        let (wx, wy) = ((x as f64 - g.win_x) / g.scale, (y as f64 - g.win_y) / g.scale);
+        let (wx, wy) = ((x - g.win_x) / g.scale, (y - g.win_y) / g.scale);
         if g.parts.iter().any(|r| wx >= r[0] - 1.0 && wy >= r[1] - 1.0 && wx < r[0] + r[2] + 1.0 && wy < r[1] + r[3] + 1.0) {
             return true;
         }
     }
-    let (lx, ly) = ((x as f64 - g.box_x) / g.scale, (y as f64 - g.box_y) / g.scale);
+    let (lx, ly) = ((x - g.box_x) / g.scale, (y - g.box_y) / g.scale);
     if !(0.0..BOX_W).contains(&lx) || !(0.0..BOX_H).contains(&ly) {
         return false;
     }
     mask.map_or(true, |m| m.hit(lx, ly))
 }
 
-/// What the press hook does with presses on the mascot (the hidden `pressHook` setting).
+/// The hidden `pressHook` setting: "off" is the kill switch, anything else leaves the hook on.
+pub fn hook_on(setting: &str) -> bool {
+    !setting.trim().eq_ignore_ascii_case("off")
+}
+
+/// What the hook sees.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PressMode {
-    /// Let the window take the mouse before the press is routed (the default).
-    Take,
-    /// The same, and send the press again, marked, so it is routed afresh.
-    Resend,
-    /// The kill switch: the hook passes everything.
-    Off,
+pub enum MouseEvent {
+    /// The cursor moved. `button_held`: a mouse button is down (someone is dragging something).
+    Move { button_held: bool },
+    /// The left or right button came down. Other buttons are never looked at.
+    Press,
 }
 
-impl PressMode {
-    pub fn parse(s: &str) -> Self {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "off" => PressMode::Off,
-            "resend" => PressMode::Resend,
-            _ => PressMode::Take,
-        }
+/// Should the hook make the window take the mouse now? Only when the cursor comes onto the
+/// mascot or a card (`on_target`) while the window still lets the mouse through. Never while a
+/// button is held on a move (a drag from elsewhere passing over keeps going where it goes, as
+/// with the cursor loop), never while another window of this app is in front (Settings, a
+/// dialog), and never with the hook turned off. Leaving is the loop's: this never lets go.
+pub fn should_take(on: bool, ev: MouseEvent, g: &Geom, on_target: bool, own_window_in_front: bool) -> bool {
+    if !on || g.taking || !on_target || own_window_in_front {
+        return false;
     }
-    fn code(self) -> u8 {
-        self as u8
-    }
-    #[cfg_attr(not(windows), allow(dead_code))]
-    fn from_code(c: u8) -> Self {
-        match c {
-            1 => PressMode::Resend,
-            2 => PressMode::Off,
-            _ => PressMode::Take,
-        }
-    }
+    !matches!(ev, MouseEvent::Move { button_held: true })
 }
 
-/// The mark on a press the hook sends again (dwExtraInfo), so it passes it the second time.
-/// Not the pen and touch mark (0xFF515700 in the top bits) nor anything else we know of.
-pub const RESENT_MARK: usize = 0x4854_C1C4;
-
-/// A button press as the hook sees it.
-#[derive(Debug, Clone, Copy)]
-pub struct Press {
-    /// The left or the right button. Other buttons are never touched.
-    pub left_or_right: bool,
-    /// The press carries our mark: it is one we sent.
-    pub marked: bool,
-    /// Another window of this app (Settings, a dialog) is in front: leave the mouse alone.
-    pub own_window_in_front: bool,
-    /// It lands on the mascot or an open card while the window still lets the mouse through.
-    pub on_mascot: bool,
+/// The loop's own look at the cursor can be older than the hook's take (the cursor jumped onto
+/// the mascot after the loop read it). So in the tick the hook took the mouse the loop keeps it,
+/// and lets go only from the next look on, if the cursor has left by then.
+pub fn loop_takes(want: bool, hooked: bool) -> bool {
+    want || hooked
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PressAction {
-    Pass,
-    Take,
-    /// Take the mouse, drop this press and send it again, marked.
-    TakeAndResend,
-}
-
-pub fn press_action(mode: PressMode, p: Press) -> PressAction {
-    if p.marked || mode == PressMode::Off || !p.left_or_right || p.own_window_in_front || !p.on_mascot {
-        return PressAction::Pass;
-    }
-    match mode {
-        PressMode::Resend => PressAction::TakeAndResend,
-        _ => PressAction::Take,
-    }
-}
-
-/// The hidden setting, as the hook reads it (kept fresh by the cursor loop).
-static PRESS_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// The kill switch, as the hook reads it (kept fresh by the cursor loop).
+static HOOK_ON: AtomicBool = AtomicBool::new(true);
 
 /// The mascot as the loop last saw it. `None` while hidden or signed out: the hook does nothing.
 static GEOM: Mutex<Option<Geom>> = Mutex::new(None);
@@ -415,7 +389,7 @@ pub fn spawn(app: &AppHandle) {
             }
             watch_drag(&app);
             if let Ok(cfg) = state(&app).cfg.try_lock() {
-                PRESS_MODE.store(PressMode::parse(&cfg.press_hook).code(), Ordering::Relaxed);
+                HOOK_ON.store(hook_on(&cfg.press_hook), Ordering::Relaxed);
             }
             let Some(win) = pet(&app) else { continue };
             let (Ok(c), Ok(w), Some(b), Ok(f)) = (app.cursor_position(), win.outer_position(), feeding::box_position(&app, &win), win.scale_factor()) else { continue };
@@ -433,32 +407,40 @@ pub fn spawn(app: &AppHandle) {
                 button_down: button_down(),
                 taking,
             };
-            if TAKEN_BY_HOOK.swap(false, Ordering::SeqCst) && !taking {
-                // The hook let a press through to the mascot: the window takes the mouse now.
-                // Tell the window layer too, so its own record of the switch agrees.
+            let hooked = TAKEN_BY_HOOK.swap(false, Ordering::SeqCst);
+            if hooked && !taking {
+                // The hook made the window take the mouse (the cursor came onto the mascot or
+                // a card). Tell the window layer too, so its own record of the switch agrees.
                 if win.set_ignore_cursor_events(false).is_ok() {
                     taking = true;
                 }
             }
             let look = Look { taking, ..look };
-            let want = takes_mouse(look);
+            let want = loop_takes(takes_mouse(look), hooked);
             if cfg!(windows) && want != taking && win.set_ignore_cursor_events(!want).is_ok() {
                 taking = want;
             }
-            // Only Windows has the press hook that reads this, and only Windows windows have an hwnd.
+            // Only Windows has the hook that reads this, and only Windows windows have an hwnd.
             #[cfg(windows)]
-            if let (Ok(mut g), Ok(hwnd)) = (GEOM.lock(), win.hwnd()) {
-                *g = Some(Geom {
+            if let (Ok(mut g), Ok(hwnd), Ok(size)) = (GEOM.lock(), win.hwnd(), win.outer_size()) {
+                let fresh = Geom {
                     hwnd: hwnd.0 as isize,
                     box_x: b.0 as f64,
                     box_y: b.1 as f64,
                     scale: f,
                     win_x: w.x as f64,
                     win_y: w.y as f64,
+                    win_w: size.width as f64,
+                    win_h: size.height as f64,
                     stage,
-                    parts: parts.clone(),
+                    parts: Vec::new(),
                     taking,
-                });
+                };
+                // The list of parts is reused, so the copy the hook reads stays one allocation.
+                let mut keep = g.take().map(|old| old.parts).unwrap_or_default();
+                keep.clear();
+                keep.extend_from_slice(&parts);
+                *g = Some(Geom { parts: keep, ..fresh });
             }
             if let Some(st) = hit_state(&app) {
                 // The wave is for a cursor that comes to the mascot, not for one that is
@@ -472,16 +454,16 @@ pub fn spawn(app: &AppHandle) {
     });
 }
 
-/// Windows: the press hook. Its own thread runs a message loop, as low-level hooks need.
+/// Windows: the hook. Its own thread runs a message loop, as low-level hooks need.
 #[cfg(windows)]
 mod press_hook {
-    use super::{APP, GEOM, PRESS_MODE, Press, PressAction, PressMode, RESENT_MARK, TAKEN_BY_HOOK, hit_state, press_action, press_needs_taking};
+    use super::{APP, GEOM, HOOK_ON, MouseEvent, TAKEN_BY_HOOK, hit_state, on_target, should_take};
     use std::sync::atomic::Ordering;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_RIGHTDOWN, MOUSEINPUT, SendInput};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GWL_EXSTYLE, GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowThreadProcessId, HC_ACTION, MSG, MSLLHOOKSTRUCT,
-        SetWindowLongPtrW, SetWindowsHookExW, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_RBUTTONDOWN, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+        SetWindowLongPtrW, SetWindowsHookExW, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_RBUTTONDOWN, WS_EX_LAYERED, WS_EX_TRANSPARENT,
     };
 
     pub fn spawn() {
@@ -498,44 +480,45 @@ mod press_hook {
         });
     }
 
-    /// Every mouse event on the system passes here. Only a left or right button press is looked
-    /// at, and only its point and mark; nothing is kept. Button releases always pass: the hook
-    /// never drops one, so a button can never stay down.
+    /// Every mouse event on the system passes here, and every one is passed on unchanged. Only
+    /// a move or a left or right press is looked at, and only its point.
     unsafe extern "system" fn on_mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         let msg = w.0 as u32;
-        if code == HC_ACTION as i32 && (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) {
+        if code == HC_ACTION as i32 && (msg == WM_MOUSEMOVE || msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) && HOOK_ON.load(Ordering::Relaxed) {
             // SAFETY: for WH_MOUSE_LL with HC_ACTION, l points to an MSLLHOOKSTRUCT.
-            let info = unsafe { &*(l.0 as *const MSLLHOOKSTRUCT) };
-            if on_press(msg == WM_LBUTTONDOWN, info.pt.x, info.pt.y, info.dwExtraInfo) {
-                return LRESULT(1); // this press is dropped: its marked copy follows
-            }
+            let pt = unsafe { (*(l.0 as *const MSLLHOOKSTRUCT)).pt };
+            look(msg == WM_MOUSEMOVE, pt.x, pt.y);
         }
         // SAFETY: passes the event on, as every hook must.
         unsafe { CallNextHookEx(None, code, w, l) }
     }
 
-    /// True when the press is dropped because a marked copy was sent. Never waits: a hook that
-    /// blocks would stall every mouse on the system.
-    fn on_press(left: bool, x: i32, y: i32, extra: usize) -> bool {
-        let mode = PressMode::from_code(PRESS_MODE.load(Ordering::Relaxed));
-        if extra == RESENT_MARK || mode == PressMode::Off {
-            return false;
+    /// Runs on every move, so: try_lock only (never wait), no allocation, nothing logged, and
+    /// out at once for a point outside the window. A busy lock just skips this event; the next
+    /// move, or the cursor loop, catches up.
+    fn look(moved: bool, x: i32, y: i32) {
+        let Ok(mut guard) = GEOM.try_lock() else { return };
+        let Some(g) = guard.as_mut() else { return };
+        if g.taking {
+            return;
         }
-        let Some(geom) = GEOM.try_lock().ok().and_then(|g| g.clone()) else { return false };
-        let Some(app) = APP.get() else { return false };
-        let Some(st) = hit_state(app) else { return false };
-        let on_mascot = match st.mask.try_lock() {
-            Ok(mask) => press_needs_taking(&geom, mask.as_ref(), x, y),
-            Err(_) => return false,
+        let Some(app) = APP.get() else { return };
+        let Some(st) = hit_state(app) else { return };
+        let hit = match st.mask.try_lock() {
+            Ok(mask) => on_target(g, mask.as_ref(), x, y),
+            Err(_) => return,
         };
-        let pet = HWND(geom.hwnd as _);
-        let press = Press { left_or_right: true, marked: false, own_window_in_front: own_window_in_front(pet), on_mascot };
-        let action = press_action(mode, press);
-        if action == PressAction::Pass {
-            return false;
+        if !hit {
+            return;
+        }
+        let pet = HWND(g.hwnd as _);
+        let ev = if moved { MouseEvent::Move { button_held: button_held() } } else { MouseEvent::Press };
+        if !should_take(true, ev, g, hit, own_window_in_front(pet)) {
+            return;
         }
         // SAFETY: reads and changes the extended style of our own window: both styles that let
         // the mouse through go, as the window layer clears them when the window takes the mouse.
+        // Once per arrival: `taking` is set below, so the next moves stop above.
         unsafe {
             let ex = GetWindowLongPtrW(pet, GWL_EXSTYLE);
             let through = (WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0) as isize;
@@ -543,13 +526,14 @@ mod press_hook {
                 SetWindowLongPtrW(pet, GWL_EXSTYLE, ex & !through);
             }
         }
-        if let Ok(mut g) = GEOM.try_lock() {
-            if let Some(g) = g.as_mut() {
-                g.taking = true;
-            }
-        }
+        g.taking = true;
         TAKEN_BY_HOOK.store(true, Ordering::SeqCst);
-        action == PressAction::TakeAndResend && resend(left)
+    }
+
+    /// A left or right button is down (a drag from somewhere else passing over).
+    fn button_held() -> bool {
+        // SAFETY: plain reads of the buttons' state.
+        unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 || (GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0 }
     }
 
     /// Another window of this app is in front (Settings, a dialog): the hook keeps out.
@@ -565,26 +549,6 @@ mod press_hook {
             pid == std::process::id()
         }
     }
-
-    /// Send the press again where the cursor is, marked. Only the press: its release is the
-    /// user's own and comes after it. False if it could not be sent (then the original passes).
-    fn resend(left: bool) -> bool {
-        let input = INPUT {
-            r#type: INPUT_MOUSE,
-            Anonymous: INPUT_0 {
-                mi: MOUSEINPUT {
-                    dx: 0,
-                    dy: 0,
-                    mouseData: 0,
-                    dwFlags: if left { MOUSEEVENTF_LEFTDOWN } else { MOUSEEVENTF_RIGHTDOWN },
-                    time: 0,
-                    dwExtraInfo: RESENT_MARK,
-                },
-            },
-        };
-        // SAFETY: one well-formed mouse input.
-        unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) == 1 }
-    }
 }
 
 #[cfg(test)]
@@ -597,91 +561,116 @@ mod tests {
         Mask::from_runs(6, 4, 10.0, &[8, 2, 4, 2]).unwrap()
     }
 
-    #[test]
-    fn the_press_hook_acts_only_on_a_left_or_right_press_on_the_mascot() {
-        let on = Press { left_or_right: true, marked: false, own_window_in_front: false, on_mascot: true };
-        assert_eq!(press_action(PressMode::Take, on), PressAction::Take);
-        assert_eq!(press_action(PressMode::Resend, on), PressAction::TakeAndResend);
-        // The kill switch passes everything.
-        assert_eq!(press_action(PressMode::Off, on), PressAction::Pass);
-        // A press we sent ourselves passes, whatever else is true: it is never sent twice.
-        for mode in [PressMode::Take, PressMode::Resend, PressMode::Off] {
-            assert_eq!(press_action(mode, Press { marked: true, ..on }), PressAction::Pass);
-            // The middle and side buttons are never touched.
-            assert_eq!(press_action(mode, Press { left_or_right: false, ..on }), PressAction::Pass);
-            // Settings or a dialog of ours in front: keep out.
-            assert_eq!(press_action(mode, Press { own_window_in_front: true, ..on }), PressAction::Pass);
-            // Beside the mascot, or the window takes the mouse already.
-            assert_eq!(press_action(mode, Press { on_mascot: false, ..on }), PressAction::Pass);
+    /// A window at (825, 112.5) on a 125% screen, 460 by 580 logical (575 by 725 physical);
+    /// the mascot's box at 140, 310 in it, so at (1000, 500) on screen. Box stage.
+    fn geom() -> Geom {
+        Geom {
+            hwnd: 1,
+            box_x: 1000.0,
+            box_y: 500.0,
+            scale: 1.25,
+            win_x: 825.0,
+            win_y: 112.5,
+            win_w: 575.0,
+            win_h: 725.0,
+            stage: Stage::Box,
+            parts: Vec::new(),
+            taking: false,
         }
     }
 
-    #[test]
-    fn the_hidden_press_setting_reads_loosely_and_defaults_to_take() {
-        assert_eq!(PressMode::parse(""), PressMode::Take);
-        assert_eq!(PressMode::parse("take"), PressMode::Take);
-        assert_eq!(PressMode::parse("something else"), PressMode::Take);
-        assert_eq!(PressMode::parse(" Resend "), PressMode::Resend);
-        assert_eq!(PressMode::parse("OFF"), PressMode::Off);
-        for m in [PressMode::Take, PressMode::Resend, PressMode::Off] {
-            assert_eq!(PressMode::from_code(m.code()), m);
-        }
-        // The mark is not the pen and touch mark Windows puts on mouse input from a screen.
-        assert_ne!(RESENT_MARK & 0xFFFF_FF00, 0xFF51_5700);
-        // The setting is saved and read back, and an old config file without it is fine.
-        let cfg: crate::config::Config = serde_json::from_str(r#"{"pressHook":"resend"}"#).unwrap();
-        assert_eq!(PressMode::parse(&cfg.press_hook), PressMode::Resend);
-        let old: crate::config::Config = serde_json::from_str("{}").unwrap();
-        assert_eq!(PressMode::parse(&old.press_hook), PressMode::Take);
+    /// A point given in the window's logical pixels, on screen.
+    fn at(lx: f64, ly: f64) -> (i32, i32) {
+        ((825.0 + lx * 1.25) as i32, (112.5 + ly * 1.25) as i32)
     }
 
     #[test]
-    fn the_press_hook_steps_in_only_for_a_press_on_the_mascot_that_would_go_through() {
-        // The box at (1000, 500) on a 125% screen; the mask's block is 20..40 by 10..30 logical.
-        let g = Geom { hwnd: 1, box_x: 1000.0, box_y: 500.0, scale: 1.25, win_x: 825.0, win_y: 112.5, stage: Stage::Box, parts: Vec::new(), taking: false };
-        let m = block();
-        // On the block: (30, 20) logical is (1037.5, 525) physical.
-        assert!(press_needs_taking(&g, Some(&m), 1037, 525));
-        // In the box but beside the mascot: the press belongs to the app behind.
-        assert!(!press_needs_taking(&g, Some(&m), 1005, 505));
-        // Outside the box.
-        assert!(!press_needs_taking(&g, Some(&m), 990, 525));
-        assert!(!press_needs_taking(&g, Some(&m), 1000 + (BOX_W * 1.25) as i32 + 2, 525));
-        // The window takes the mouse already: nothing to do.
-        assert!(!press_needs_taking(&Geom { taking: true, ..g.clone() }, Some(&m), 1037, 525));
+    fn the_hook_counts_only_the_mascot_as_drawn_in_the_box() {
+        let (g, m) = (geom(), block());
+        // On the block: (30, 20) in the box is (1037.5, 525) on screen.
+        assert!(on_target(&g, Some(&m), 1037, 525));
+        // In the box but beside the mascot: a click there goes to the window behind.
+        assert!(!on_target(&g, Some(&m), 1005, 505));
+        // Outside the box, and outside the window altogether (the quick way out).
+        assert!(!on_target(&g, Some(&m), 990, 525));
+        assert!(!on_target(&g, Some(&m), 100, 100));
+        assert!(!on_target(&g, Some(&m), 825 + 575, 525));
         // Before the page has sent a mask, the whole box counts (as for the cursor loop).
-        assert!(press_needs_taking(&g, None, 1005, 505));
+        assert!(on_target(&g, None, 1005, 505));
         // A broken scale never matches.
-        assert!(!press_needs_taking(&Geom { scale: 0.0, ..g }, None, 1005, 505));
+        assert!(!on_target(&Geom { scale: 0.0, ..geom() }, None, 1005, 505));
     }
 
     #[test]
-    fn the_press_hook_also_steps_in_for_a_press_on_an_open_card() {
-        // The window's corner at (825, 112.5) on a 125% screen: the box is 140, 310 logical in.
-        // A card at 120..340 by 40..200 logical in the window.
-        let card = [120.0, 40.0, 220.0, 160.0];
-        let g = Geom { hwnd: 1, box_x: 1000.0, box_y: 500.0, scale: 1.25, win_x: 825.0, win_y: 112.5, stage: Stage::Parts, parts: vec![card], taking: false };
+    fn the_hook_counts_open_cards_and_the_full_stage() {
         let m = block();
-        let at = |lx: f64, ly: f64| ((825.0 + lx * 1.25) as i32, (112.5 + ly * 1.25) as i32);
+        // A card at 120..340 by 40..200 in the window.
+        let g = Geom { stage: Stage::Parts, parts: vec![[120.0, 40.0, 220.0, 160.0]], ..geom() };
         // A button near the card's lower left corner ("Not now"), and the middle of the card.
         let (x, y) = at(150.0, 185.0);
-        assert!(press_needs_taking(&g, Some(&m), x, y));
+        assert!(on_target(&g, Some(&m), x, y));
         let (x, y) = at(230.0, 120.0);
-        assert!(press_needs_taking(&g, Some(&m), x, y));
-        // Beside the card: the desktop's.
+        assert!(on_target(&g, Some(&m), x, y));
+        // Beside the card and below it: not ours.
         let (x, y) = at(60.0, 120.0);
-        assert!(!press_needs_taking(&g, Some(&m), x, y));
+        assert!(!on_target(&g, Some(&m), x, y));
         let (x, y) = at(230.0, 230.0);
-        assert!(!press_needs_taking(&g, Some(&m), x, y));
+        assert!(!on_target(&g, Some(&m), x, y));
         // The mascot still counts while a card is open.
-        assert!(press_needs_taking(&g, Some(&m), 1037, 525));
-        // Cards count only on the parts stage: with the box stage the same point goes through.
+        assert!(on_target(&g, Some(&m), 1037, 525));
+        // Cards count only on the parts stage.
         let (x, y) = at(230.0, 120.0);
-        assert!(!press_needs_taking(&Geom { stage: Stage::Box, ..g.clone() }, Some(&m), x, y));
-        // The full stage (a card on its way in) takes every press in the window.
-        assert!(press_needs_taking(&Geom { stage: Stage::Full, ..g.clone() }, Some(&m), x, y));
-        // Already taking the mouse: nothing to do.
-        assert!(!press_needs_taking(&Geom { taking: true, ..g }, Some(&m), x, y));
+        assert!(!on_target(&Geom { stage: Stage::Box, ..g.clone() }, Some(&m), x, y));
+        // The full stage takes every point in the window, and nothing outside it.
+        let full = Geom { stage: Stage::Full, ..g };
+        assert!(on_target(&full, Some(&m), x, y));
+        assert!(!on_target(&full, Some(&m), 800, 100));
+    }
+
+    #[test]
+    fn the_cursor_coming_onto_the_mascot_or_a_card_takes_the_mouse_once() {
+        let g = geom();
+        let still = MouseEvent::Move { button_held: false };
+        // Enter: a move onto the mascot, and a press that lands there at once.
+        assert!(should_take(true, still, &g, true, false));
+        assert!(should_take(true, MouseEvent::Press, &g, true, false));
+        // Once taken, the next moves on the mascot do nothing more.
+        assert!(!should_take(true, still, &Geom { taking: true, ..geom() }, true, false));
+        // Off the mascot: nothing (the window keeps letting the mouse through).
+        assert!(!should_take(true, still, &g, false, false));
+        // A drag from somewhere else passing over keeps going where it goes...
+        assert!(!should_take(true, MouseEvent::Move { button_held: true }, &g, true, false));
+        // ...but a press on the mascot is still the user's.
+        assert!(should_take(true, MouseEvent::Press, &g, true, false));
+        // Settings or a dialog of ours in front, or the kill switch: keep out.
+        assert!(!should_take(true, still, &g, true, true));
+        assert!(!should_take(false, still, &g, true, false));
+        assert!(!should_take(false, MouseEvent::Press, &g, true, false));
+    }
+
+    #[test]
+    fn leaving_is_the_loops_and_waits_one_look_after_the_hook_took() {
+        // The loop wants the mouse: it takes it.
+        assert!(loop_takes(true, false));
+        // The cursor left and the hook did nothing: the loop lets go (the leave).
+        assert!(!loop_takes(false, false));
+        // In the tick the hook took, the loop's older look cannot let go...
+        assert!(loop_takes(false, true));
+        // ...and on its next look, with the cursor gone, it does.
+        assert!(!loop_takes(false, false));
+    }
+
+    #[test]
+    fn the_hidden_setting_only_turns_the_hook_off() {
+        assert!(hook_on(""));
+        assert!(hook_on("take"));
+        assert!(hook_on("resend")); // the old 0.4.2 value: no longer special
+        assert!(!hook_on("off"));
+        assert!(!hook_on(" OFF "));
+        let cfg: crate::config::Config = serde_json::from_str(r#"{"pressHook":"off"}"#).unwrap();
+        assert!(!hook_on(&cfg.press_hook));
+        let old: crate::config::Config = serde_json::from_str("{}").unwrap();
+        assert!(hook_on(&old.press_hook));
     }
 
     #[test]
