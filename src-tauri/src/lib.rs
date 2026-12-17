@@ -1274,11 +1274,16 @@ pub fn run() {
         .expect("error while running Hatchling Desktop")
         .run(|app, event| match event {
             tauri::RunEvent::Exit => feeding::on_exit(app),
-            // macOS, with the Dock icon shown: a click on it brings the mascot and Settings.
+            // macOS: a click on the Dock icon, or the app opened again from Applications,
+            // Spotlight or Launchpad while it runs (macOS does not start a second copy, so the
+            // single instance plugin never hears of it). A hidden mascot comes back. Settings
+            // open too when the Dock icon is shown, or when the mascot was already out (so
+            // opening the app always shows something). Signed out: the sign-in window.
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => {
+                let was_hidden = state(app).hidden.load(Ordering::SeqCst) || !pet(app).is_some_and(|w| w.is_visible().unwrap_or(false));
                 show_pet(app);
-                if access::unlocked(app) {
+                if access::unlocked(app) && reopen_opens_settings(state(app).cfg.lock().map(|c| c.hide_dock).unwrap_or(true), was_hidden) {
                     open_settings(app);
                 }
             }
@@ -1286,9 +1291,29 @@ pub fn run() {
         });
 }
 
+/// macOS, the app opened again while it runs: open Settings as well as bringing the mascot?
+/// With the Dock icon shown, yes (a Dock click is a click on the app). In menu bar mode only
+/// when the mascot was already out, so that opening the app always shows something.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn reopen_opens_settings(hide_dock: bool, mascot_was_hidden: bool) -> bool {
+    !hide_dock || !mascot_was_hidden
+}
+
 #[cfg(test)]
 mod tests {
     use super::build_identifier;
+
+    #[test]
+    fn opening_the_app_again_on_a_mac_always_shows_something() {
+        use super::reopen_opens_settings;
+        // Dock icon shown: Settings, as for any app clicked in the Dock.
+        assert!(reopen_opens_settings(false, true));
+        assert!(reopen_opens_settings(false, false));
+        // Menu bar mode: a hidden mascot coming back is enough...
+        assert!(!reopen_opens_settings(true, true));
+        // ...and with the mascot already out, Settings open.
+        assert!(reopen_opens_settings(true, false));
+    }
 
     #[test]
     fn a_development_build_never_shares_the_installed_apps_identifier() {
