@@ -199,3 +199,19 @@ test("switching mascots is animated, never a cut", () => {
   const swap = pet.slice(pet.indexOf("async function swapTo("), pet.indexOf("const ZOOM"));
   assert.match(swap, /easing: "cubic-bezier/);
 });
+
+test("a saved still with nothing drawn in it falls back to the letter tile", async () => {
+  const { hasContent } = await import("../src/thumb.ts");
+  const px = (list) => Uint8ClampedArray.from(list.flat());
+  // Clear all over: an empty still.
+  assert.equal(hasContent(px(Array.from({ length: 144 }, () => [0, 0, 0, 0]))), false);
+  // One colour all over: a background with no mascot on it.
+  assert.equal(hasContent(px(Array.from({ length: 144 }, () => [250, 240, 235, 255]))), false);
+  // A mascot on a clear background, in one colour or shaded.
+  assert.equal(hasContent(px(Array.from({ length: 144 }, (_, i) => (i % 12 > 3 && i % 12 < 8 ? [220, 90, 60, 255] : [0, 0, 0, 0])))), true);
+  assert.equal(hasContent(px(Array.from({ length: 144 }, (_, i) => (i % 12 > 3 && i % 12 < 8 ? (i % 2 ? [220, 90, 60, 255] : [40, 40, 40, 255]) : [0, 0, 0, 0])))), true);
+  // The row always carries the letter, and hides it only once a picture with something in it loaded.
+  const feed = readFileSync(new URL("../src/feed.ts", import.meta.url), "utf8");
+  assert.match(feed, /h\("span", "feed-row-pic", item\.letter \?\? ""\)/);
+  assert.match(feed, /if \(drawnIn\(img\)\) pic\.classList\.add\("pic-on"\);\s*else img\.remove\(\);/);
+});

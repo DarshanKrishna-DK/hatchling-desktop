@@ -28,6 +28,7 @@ import { closeSheet } from "./planner/pickers";
 import { FOCUS_CHOICES, leftLabel, mascotChoices, parseMinutes, type FocusTimer, type SavedMascot } from "./planner/model";
 import type { SfxName } from "./sfx/sfx";
 import type { MascotEl, StageLike } from "./shared";
+import { drawnIn } from "./thumb";
 
 // ---------- What the Rust side sends (src-tauri/src/feed/mod.rs and jobs.rs) ----------
 
@@ -1287,16 +1288,25 @@ export function initFeed(host: FeedHost) {
         b.setAttribute("role", "menuitem");
         b.tabIndex = -1;
         if (item.thumb !== undefined) {
-          const pic = h("span", "feed-row-pic");
+          // The letter is the tile until a picture with something in it has loaded: a saved
+          // still can be missing, broken or empty (taken before the mascot was drawn).
+          const pic = h("span", "feed-row-pic", item.letter ?? "");
           if (item.thumb) {
             const img = h("img");
             img.alt = "";
             img.decoding = "async";
             img.draggable = false;
+            img.addEventListener("error", () => img.remove(), { once: true });
+            img.addEventListener(
+              "load",
+              () => {
+                if (drawnIn(img)) pic.classList.add("pic-on");
+                else img.remove();
+              },
+              { once: true },
+            );
             img.src = item.thumb;
             pic.append(img);
-          } else {
-            pic.textContent = item.letter ?? "";
           }
           b.append(pic);
         }

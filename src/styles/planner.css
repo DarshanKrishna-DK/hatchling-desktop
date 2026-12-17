@@ -619,8 +619,15 @@
   font-size: 13px;
   font-weight: 700;
   overflow: hidden;
+  position: relative;
+}
+/* The letter stays under the picture and hides once a picture with something in it shows. */
+.feed-row-pic.pic-on {
+  color: transparent;
 }
 .feed-row-pic img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
