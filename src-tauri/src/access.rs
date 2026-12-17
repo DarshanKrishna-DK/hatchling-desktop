@@ -11,8 +11,8 @@
 //! (a nonce). So a plan cannot be made up by editing a file, by playing back an old answer or
 //! one given to somebody else, or by answering in the server's place.
 //!
-//! The session and the last entitlement live in the system's keychain (Credential Manager on
-//! Windows, Keychain on macOS), not in config.json and not in the web view.
+//! The session and the last entitlement live in Credential Manager on Windows and in a file
+//! only the user can read on macOS (see FileVault), not in config.json and not in the web view.
 //!
 //! The plan is asked again at every start and every few hours. Without a connection the last
 //! entitlement counts until the server's date on it runs out (7 days after it was signed).
@@ -261,6 +261,72 @@ impl Vault for Keychain {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(e.to_string()),
         }
+    }
+}
+
+/// A file only this user can read, in the app's own data folder.
+///
+/// Used on macOS instead of the Keychain. The free build is signed ad hoc, so its signature
+/// changes with every release, and the Keychain asks "wants to use your confidential
+/// information" after each update before the mascot can appear. A 0600 file in Application
+/// Support is what command-line tools such as gh keep their tokens in.
+pub struct FileVault {
+    path: std::path::PathBuf,
+}
+
+impl FileVault {
+    pub fn new(dir: &std::path::Path, service: &str, account: &str) -> Self {
+        let clean = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect::<String>();
+        Self { path: dir.join("secrets").join(format!("{}.{}", clean(service), clean(account))) }
+    }
+}
+
+impl Vault for FileVault {
+    fn load(&self) -> Result<Option<Vec<u8>>, String> {
+        match std::fs::read(&self.path) {
+            Ok(v) => Ok(Some(v)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+    fn save(&self, value: &[u8]) -> Result<(), String> {
+        use std::io::Write;
+        let dir = self.path.parent().ok_or("no folder")?;
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        }
+        let tmp = self.path.with_extension("tmp");
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp).map_err(|e| e.to_string())?;
+        f.write_all(value).and_then(|_| f.sync_all()).map_err(|e| e.to_string())?;
+        drop(f);
+        std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
+    }
+    fn clear(&self) -> Result<(), String> {
+        match std::fs::remove_file(&self.path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+}
+
+/// Where secrets live: a private file on macOS (see FileVault), the system keychain elsewhere.
+pub fn vault_for(app: &AppHandle, service: &str, account: &str) -> Box<dyn Vault> {
+    if cfg!(target_os = "macos") {
+        let dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("hatchling-desktop"));
+        Box::new(FileVault::new(&dir, service, account))
+    } else {
+        Box::new(Keychain::new(service, account))
     }
 }
 
@@ -919,13 +985,13 @@ pub fn access_saved(app: AppHandle) -> Vec<SavedMascot> {
 
 // ---------- Start ----------
 
-/// Read the keychain and set the gate. Call before any window shows.
+/// Read the stored session (keychain, or a private file on macOS) and set the gate. Call before any window shows.
 pub fn init(app: &AppHandle) {
-    let vault = Keychain::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
-    let session = load_session(&vault);
+    let vault = vault_for(app, KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
+    let session = load_session(vault.as_ref());
     let gate = decide(session.as_ref(), &public_key(), now());
     app.manage(AccessState {
-        vault: Box::new(vault),
+        vault,
         open: AtomicBool::new(matches!(gate, Gate::Open { .. })),
         session: Mutex::new(session),
         gate: Mutex::new(gate),
@@ -1228,6 +1294,29 @@ mod tests {
         assert_eq!(status_of(&free, Phase::Checking), "free");
         assert_eq!(status_of(&free, Phase::Idle), "free");
         assert_eq!(status_of(&open, Phase::Checking), "open");
+    }
+
+    /// The private file the Mac build keeps secrets in: saved, read back, replaced and forgotten.
+    #[test]
+    fn a_file_vault_keeps_replaces_and_forgets_a_secret() {
+        let dir = std::env::temp_dir().join(format!("hatchling-vault-{}", std::process::id()));
+        let v = FileVault::new(&dir, "com.get-hatchling.desktop", "session/../x");
+        assert_eq!(v.load().unwrap(), None);
+        v.save(b"first").unwrap();
+        assert_eq!(v.load().unwrap().as_deref(), Some(&b"first"[..]));
+        v.save(b"second").unwrap();
+        assert_eq!(v.load().unwrap().as_deref(), Some(&b"second"[..]));
+        // The account name cannot climb out of the secrets folder.
+        assert_eq!(v.path.parent(), Some(dir.join("secrets").as_path()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&v.path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        v.clear().unwrap();
+        v.clear().unwrap();
+        assert_eq!(v.load().unwrap(), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The real keychain of this computer, under a name only this test uses.

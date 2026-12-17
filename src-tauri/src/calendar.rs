@@ -6,7 +6,7 @@
 //! added.
 //!
 //! These addresses are secrets: anybody with one can read the calendar. So they are kept in
-//! the system keychain (Windows Credential Manager, macOS Keychain), like the sign-in session,
+//! Windows Credential Manager (a private file on macOS), like the sign-in session,
 //! and not in config.json. They are never logged, never put in an event or an error text, and
 //! the settings window is only ever sent a masked form of them.
 //!
@@ -20,7 +20,7 @@
 //! out too. The meeting link is never sent to the page: "Join" names the event, and this side
 //! opens the link it holds, after checking it again.
 
-use crate::access::{Keychain, Vault};
+use crate::access::Vault;
 use crate::clock::{self, SystemZone};
 use crate::ical::{self, Event};
 use crate::{PET, SETTINGS, access, state};
@@ -307,7 +307,7 @@ fn load_shown(dir: &Path) -> HashMap<String, i64> {
 
 pub fn setup(app: &AppHandle) {
     let dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("hatchling-desktop"));
-    let vault: Box<dyn Vault> = Box::new(Keychain::new("com.get-hatchling.desktop", if cfg!(debug_assertions) { "calendar-dev" } else { "calendar" }));
+    let vault: Box<dyn Vault> = crate::access::vault_for(app, "com.get-hatchling.desktop", if cfg!(debug_assertions) { "calendar-dev" } else { "calendar" });
     let links = load_links(vault.as_ref());
     app.manage(CalState {
         sched: Mutex::new(Scheduler::from_shown(load_shown(&dir))),

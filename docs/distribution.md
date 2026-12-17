@@ -106,7 +106,7 @@ The release workflow (`.github/workflows/release.yml`) already knows how to sign
 
 Things to know:
 - **Entitlements.** The hardened runtime blocks some things unless the app asks for them. Hatchling Desktop asks for one: `com.apple.security.automation.apple-events`, because Feed me asks Finder for the selected files through AppleScript. It does not need JIT (WebKit runs JavaScript in its own process), the microphone or camera, or network entitlements (those are for sandboxed apps). Watch with me's system audio uses ScreenCaptureKit, which needs the user's Screen Recording permission but no entitlement.
-- **Keychain prompt after the switch.** The sign-in session is kept in the macOS Keychain. Moving from an ad-hoc to a Developer ID signature changes the app's identity, so macOS may ask once whether Hatchling Desktop may use its saved item, or the user may need to sign in again.
+- **Keychain prompt after the switch.** The ad-hoc build keeps the sign-in in a private file, not the Keychain, because the Keychain asks again after every ad-hoc update. A Developer ID build could move it back to the Keychain; users would sign in once after the switch.
 - **Updates keep working.** The updater's minisign key is separate from Apple signing.
 - **Homebrew.** Homebrew 5.0.0 announced that casks failing Gatekeeper checks would be disabled in the official cask repository from September 2026 (see the Homebrew section above). A notarized build passes Gatekeeper, so it can be listed in `homebrew/cask`.
 - If the certificate is set but no notarization credentials are, the build fails on purpose: a signed but not notarized app still shows the warning.

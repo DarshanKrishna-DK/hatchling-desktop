@@ -1,7 +1,7 @@
 /**
  * Calendar peek in the settings window: add the private iCal address of a calendar, test it,
  * remove it, and pick how early the mascot peeks. The addresses are secrets: the app keeps them
- * in the system keychain and only ever sends back a masked form, so the field is cleared once
+ * in the system's secret store and only ever sends back a masked form, so the field is cleared once
  * an address is added and nothing is kept in this page.
  */
 import { invoke } from "@tauri-apps/api/core";
