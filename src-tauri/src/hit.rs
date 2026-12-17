@@ -236,13 +236,41 @@ pub enum MouseEvent {
 /// Should the hook make the window take the mouse now? Only when the cursor comes onto the
 /// mascot or a card (`on_target`) while the window still lets the mouse through. Never while a
 /// button is held on a move (a drag from elsewhere passing over keeps going where it goes, as
-/// with the cursor loop), never while another window of this app is in front (Settings, a
-/// dialog), and never with the hook turned off. Leaving is the loop's: this never lets go.
-pub fn should_take(on: bool, ev: MouseEvent, g: &Geom, on_target: bool, own_window_in_front: bool) -> bool {
-    if !on || g.taking || !on_target || own_window_in_front {
+/// with the cursor loop), never where another window of this app lies over the mascot's window
+/// at that point (`covered`: the music player, Settings, a screenshot overlay), and never with
+/// the hook turned off. Leaving is the loop's: this never lets go.
+///
+/// Which of our windows is in front does not matter: up to 0.4.3 the hook kept out whenever
+/// one was (the music player takes the focus when it opens), so a right click that came onto
+/// the mascot at once went to the app behind and the player stayed open. The cursor loop never
+/// looked at that, and now the hook does not either; it looks only at what covers the point.
+pub fn should_take(on: bool, ev: MouseEvent, g: &Geom, on_target: bool, covered: bool) -> bool {
+    if !on || g.taking || !on_target || covered {
         return false;
     }
     !matches!(ev, MouseEvent::Move { button_held: true })
+}
+
+/// A window above the mascot's window, as the hook finds it going up the z-order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Above {
+    /// It belongs to this app.
+    pub ours: bool,
+    pub visible: bool,
+    /// It lets the mouse through (WS_EX_TRANSPARENT).
+    pub click_through: bool,
+    /// Left, top, right, bottom on screen (physical pixels; right and bottom are outside).
+    pub rect: [i32; 4],
+}
+
+/// Does one of our own windows lie over the point (`x`, `y`), above the mascot's window? A
+/// press there goes to that window (the player, Settings), so the mascot's window must not
+/// take the mouse for it. Windows of other apps do not count: the cursor loop does not look at
+/// them either, and a window above ours gets the press whatever the hook does.
+pub fn covered(above: impl IntoIterator<Item = Above>, x: i32, y: i32) -> bool {
+    above
+        .into_iter()
+        .any(|w| w.ours && w.visible && !w.click_through && x >= w.rect[0] && y >= w.rect[1] && x < w.rect[2] && y < w.rect[3])
 }
 
 /// The loop's own look at the cursor can be older than the hook's take (the cursor jumped onto
@@ -457,13 +485,14 @@ pub fn spawn(app: &AppHandle) {
 /// Windows: the hook. Its own thread runs a message loop, as low-level hooks need.
 #[cfg(windows)]
 mod press_hook {
-    use super::{APP, GEOM, HOOK_ON, MouseEvent, TAKEN_BY_HOOK, hit_state, on_target, should_take};
+    use super::{APP, Above, GEOM, HOOK_ON, MouseEvent, TAKEN_BY_HOOK, covered, hit_state, on_target, should_take};
     use std::sync::atomic::Ordering;
-    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GWL_EXSTYLE, GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowThreadProcessId, HC_ACTION, MSG, MSLLHOOKSTRUCT,
-        SetWindowLongPtrW, SetWindowsHookExW, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_RBUTTONDOWN, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+        CallNextHookEx, GW_HWNDPREV, GWL_EXSTYLE, GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HC_ACTION,
+        IsWindowVisible, MSG, MSLLHOOKSTRUCT, SetWindowLongPtrW, SetWindowsHookExW, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_RBUTTONDOWN,
+        WS_EX_LAYERED, WS_EX_TRANSPARENT,
     };
 
     pub fn spawn() {
@@ -513,7 +542,7 @@ mod press_hook {
         }
         let pet = HWND(g.hwnd as _);
         let ev = if moved { MouseEvent::Move { button_held: button_held() } } else { MouseEvent::Press };
-        if !should_take(true, ev, g, hit, own_window_in_front(pet)) {
+        if !should_take(true, ev, g, hit, covered(windows_above(pet), x, y)) {
             return;
         }
         // SAFETY: reads and changes the extended style of our own window: both styles that let
@@ -536,18 +565,34 @@ mod press_hook {
         unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 || (GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0 }
     }
 
-    /// Another window of this app is in front (Settings, a dialog): the hook keeps out.
-    fn own_window_in_front(pet: HWND) -> bool {
-        // SAFETY: plain reads of the foreground window and the process that owns it.
-        unsafe {
-            let fg = GetForegroundWindow();
-            if fg.0.is_null() || fg == pet {
-                return false;
+    /// The most windows looked at above the mascot's. Topmost windows come first in the
+    /// z-order, so the few that can lie over it are near; this only bounds the walk.
+    const MAX_ABOVE: usize = 128;
+
+    /// The top-level windows above the mascot's window, nearest first. Only reads that send no
+    /// message to any window (a hook must never wait on another thread), and only once per
+    /// arrival on the mascot, not on every move.
+    fn windows_above(pet: HWND) -> impl Iterator<Item = Above> {
+        let me = std::process::id();
+        let mut at = pet;
+        std::iter::from_fn(move || {
+            // SAFETY: plain reads of the z-order and of a window's owner, style and rectangle.
+            unsafe {
+                at = GetWindow(at, GW_HWNDPREV).ok().filter(|h| !h.0.is_null())?;
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(at, Some(&mut pid));
+                let ours = pid == me;
+                let mut r = RECT::default();
+                let rect = if ours && GetWindowRect(at, &mut r).is_ok() { [r.left, r.top, r.right, r.bottom] } else { [0; 4] };
+                Some(Above {
+                    ours,
+                    visible: ours && IsWindowVisible(at).as_bool(),
+                    click_through: ours && GetWindowLongPtrW(at, GWL_EXSTYLE) & WS_EX_TRANSPARENT.0 as isize != 0,
+                    rect,
+                })
             }
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(fg, Some(&mut pid));
-            pid == std::process::id()
-        }
+        })
+        .take(MAX_ABOVE)
     }
 }
 
@@ -642,10 +687,46 @@ mod tests {
         assert!(!should_take(true, MouseEvent::Move { button_held: true }, &g, true, false));
         // ...but a press on the mascot is still the user's.
         assert!(should_take(true, MouseEvent::Press, &g, true, false));
-        // Settings or a dialog of ours in front, or the kill switch: keep out.
+        // One of our windows over the point, or the kill switch: keep out.
         assert!(!should_take(true, still, &g, true, true));
+        assert!(!should_take(true, MouseEvent::Press, &g, true, true));
         assert!(!should_take(false, still, &g, true, false));
         assert!(!should_take(false, MouseEvent::Press, &g, true, false));
+    }
+
+    fn above(ours: bool, rect: [i32; 4]) -> Above {
+        Above { ours, visible: true, click_through: false, rect }
+    }
+
+    #[test]
+    fn a_right_click_on_the_mascot_with_the_player_open_goes_to_the_mascot() {
+        // The mascot at (1037, 525). The music player beside it, above in the z-order (and
+        // in front, with the focus): it does not cover the point, so the hook takes the mouse
+        // and the right click reaches the mascot, which closes the player.
+        let player = above(true, [1200, 100, 1665, 750]);
+        let hit = !covered([player], 1037, 525);
+        assert!(hit && should_take(true, MouseEvent::Move { button_held: false }, &geom(), true, !hit));
+        assert!(should_take(true, MouseEvent::Press, &geom(), true, covered([player], 1037, 525)));
+        // A click on the player itself, where it lies over the mascot's window: the player's.
+        assert!(covered([player], 1210, 525));
+        assert!(!should_take(true, MouseEvent::Press, &geom(), true, covered([player], 1210, 525)));
+    }
+
+    #[test]
+    fn only_our_own_shown_windows_that_take_the_mouse_cover_the_mascot() {
+        let r = [1000, 500, 1100, 600];
+        assert!(covered([above(true, r)], 1050, 550));
+        // Edges: left and top inside, right and bottom outside.
+        assert!(covered([above(true, r)], 1000, 500));
+        assert!(!covered([above(true, r)], 1100, 550) && !covered([above(true, r)], 1050, 600));
+        // Another app's window: not ours to judge (the loop does not either).
+        assert!(!covered([above(false, r)], 1050, 550));
+        // Hidden, or letting the mouse through: does not cover.
+        assert!(!covered([Above { visible: false, ..above(true, r) }], 1050, 550));
+        assert!(!covered([Above { click_through: true, ..above(true, r) }], 1050, 550));
+        // Nothing above, and the first of several that covers.
+        assert!(!covered([], 1050, 550));
+        assert!(covered([above(false, r), above(true, [0, 0, 10, 10]), above(true, r)], 1050, 550));
     }
 
     #[test]
