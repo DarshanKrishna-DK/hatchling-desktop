@@ -155,6 +155,8 @@ export function initCalendarSettings() {
     render();
     await listen<CalendarState>("calendar:state", (e) => {
       state = e.payload;
+      // The check that "Added. Checking it now." spoke of is done: its row now says how it went.
+      if (status.dataset.kind === "ok" && status.textContent === "Added. Checking it now.") say("");
       render();
     });
     // "Checked 3 minutes ago" moves on.
