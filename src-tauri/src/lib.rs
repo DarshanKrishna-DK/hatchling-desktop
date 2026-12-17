@@ -1262,10 +1262,15 @@ pub fn run() {
                         feeding::shape_window(app, &win);
                     }
                 }
-                // Alt+F4 or Cmd+W on the mascot hides it for an hour, so the tray never sits there with no mascot.
+                // Alt+F4 on the mascot hides it for an hour, so the tray never sits there with no mascot.
+                // On a Mac the mascot is the key window after every click, so a Cmd+W meant for
+                // another app (a browser tab, say) would hide it with no word: there it does nothing,
+                // and "Hide for an hour" stays in the menu bar menu.
                 WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
-                    hide_for_an_hour(app);
+                    if !cfg!(target_os = "macos") {
+                        hide_for_an_hour(app);
+                    }
                 }
                 _ => {}
             }
