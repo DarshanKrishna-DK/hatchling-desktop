@@ -59,6 +59,10 @@ pub struct Config {
     pub feed_launch_key: bool,
     /// Focus coach: the small progress ring beside the mascot shows.
     pub focus_ring: bool,
+    /// Hidden (no switch in Settings): how a press that lands on the mascot before the cursor
+    /// loop has seen it is handled. "" lets the window take it, "resend" also sends the press
+    /// again, "off" turns the press hook off. See hit.rs.
+    pub press_hook: String,
     /// The daily summary comes up by itself at `summary_at` (local time, "18:00").
     pub summary_on: bool,
     pub summary_at: String,
@@ -101,6 +105,7 @@ impl Default for Config {
             feed_shortcut: DEFAULT_FEED_SHORTCUT.into(),
             feed_launch_key: true,
             focus_ring: true,
+            press_hook: String::new(),
             summary_on: true,
             summary_at: "18:00".into(),
             desktop_mascot_applied: None,
