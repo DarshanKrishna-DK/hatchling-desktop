@@ -1,6 +1,6 @@
 {
   "name": "hatchling-desktop",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Hatchling Desktop: your Hatchling mascot at the edge of your screen.",
   "scripts": {
     "dev": "vite",
