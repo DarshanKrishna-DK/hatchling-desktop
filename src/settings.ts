@@ -10,6 +10,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import gunduUrl from "../src-tauri/icons/128x128@2x.png";
 import { findMascotId, GUNDU_JSON } from "./gundu";
 import { governPreview } from "./preview-governor";
+import { holdHint, keyNames as namesOfKeys, weakKeysMessage } from "./keys";
 import { initLofiSettings } from "./lofi/settings-section";
 import { initCalendarSettings } from "./planner/calendar-section";
 import { initPlannerSettings } from "./planner/settings-section";
@@ -335,18 +336,8 @@ const DEFAULT_SHORTCUT = "Ctrl+Alt+H";
 let recording = false;
 let feedMessage: { text: string; kind: "info" | "ok" | "error" } | null = null;
 
-/** "Ctrl+Alt+H" as the keys the user sees: Option and Command on a Mac. */
-function keyNames(shortcut: string): string[] {
-  const mac = settings?.feed.platform === "macos";
-  return shortcut.split("+").map((k) => {
-    const key = k.trim();
-    if (/^(ctrl|control)$/i.test(key)) return mac ? "Control" : "Ctrl";
-    if (/^(alt|option)$/i.test(key)) return mac ? "Option" : "Alt";
-    if (/^(cmd|command|super|meta)$/i.test(key)) return mac ? "Command" : "Win";
-    if (/^shift$/i.test(key)) return "Shift";
-    return key.length === 1 ? key.toUpperCase() : key;
-  });
-}
+/** "Ctrl+Alt+H" as the keys the user sees: Control, Option and Command on a Mac. */
+const keyNames = (shortcut: string) => namesOfKeys(shortcut, settings?.feed.platform === "macos");
 
 function renderFeed() {
   const f = settings.feed;
@@ -384,7 +375,7 @@ function renderFeed() {
   feedKeysChange.setAttribute("aria-pressed", String(recording));
   $<HTMLButtonElement>("feed-keys-reset").hidden = recording || f.shortcut === DEFAULT_SHORTCUT;
   const message = feedMessage ?? (f.shortcutError ? { text: f.shortcutError, kind: "error" as const } : null);
-  feedKeysStatus.textContent = recording ? "Hold Ctrl, Alt or Shift and press a letter or number. Esc cancels." : (message?.text ?? "");
+  feedKeysStatus.textContent = recording ? holdHint(f.platform === "macos") : (message?.text ?? "");
   feedKeysStatus.dataset.kind = recording ? "info" : (message?.kind ?? "info");
 
   $("feed-launch-row").hidden = !(f.launchKeySupported && f.shortcutOn);
@@ -453,7 +444,7 @@ window.addEventListener(
     const key = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : /^Digit\d$/.test(e.code) ? e.code.slice(5) : /^F\d{1,2}$/.test(e.code) ? e.code : null;
     const strong = mods.some((m) => m !== "Shift");
     if (!key || (!strong && !/^F\d/.test(key))) {
-      feedMessage = { text: "Use Ctrl or Alt with a letter or a number, so it does not get in the way of typing.", kind: "error" };
+      feedMessage = { text: weakKeysMessage(settings?.feed.platform === "macos"), kind: "error" };
       recording = false;
       return renderFeed();
     }

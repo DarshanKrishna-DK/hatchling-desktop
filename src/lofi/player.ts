@@ -10,6 +10,7 @@ import "../styles/lofi.css";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { IS_MAC } from "../keys";
 import { trackSeconds } from "./form";
 import { CMD_EVENT, MOOD_LABEL, STATE_EVENT, tracksFor, type LofiCmd, type LofiState, type MoodChoice } from "./protocol";
 import { nextRepeat, type RepeatMode } from "./queue";
@@ -461,14 +462,17 @@ function close() {
 // the arrows in the moods, the track list, the volume and the progress bar stay theirs.
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") return close();
-  if (e.altKey || e.metaKey) return;
+  // The key that goes with the arrows: Ctrl, or Command on a Mac (where Control with the arrows
+  // moves between desktops and never reaches the app).
+  const withKey = IS_MAC ? e.metaKey : e.ctrlKey;
+  if (e.altKey || (IS_MAC ? e.ctrlKey : e.metaKey)) return;
   const el = e.target as HTMLElement | null;
   const onCard = !el || el === document.body || el === card;
   const inButton = !!el?.closest("button");
   const ownsArrows = !!el?.closest('.moods, .rows, input[type="range"], [role="slider"]');
   const done = () => e.preventDefault();
-  if (e.ctrlKey) {
-    // As in the players people know: Ctrl with the arrows skips tracks and sets the volume.
+  if (withKey) {
+    // As in the players people know: Ctrl (Command) with the arrows skips tracks and sets the volume.
     if (e.key === "ArrowRight") return done(), send({ type: "next" });
     if (e.key === "ArrowLeft") return done(), send({ type: "prev" });
     if (e.key === "ArrowUp") return done(), nudgeVolume(5);

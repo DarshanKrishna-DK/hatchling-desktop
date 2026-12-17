@@ -10,6 +10,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { digitOf } from "./keys";
 import { sfx } from "./sfx/sfx";
 
 type Tool = "sign" | "frame" | "photo";
@@ -827,9 +828,10 @@ window.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
     void save();
-  } else if (e.altKey && e.key >= "1" && e.key <= "3") {
+  } else if (e.altKey && !e.ctrlKey && !e.metaKey && digitOf(e) >= 1 && digitOf(e) <= TOOLS.length) {
+    // By the key's place, not its letter: Option with a digit types a sign on a Mac.
     e.preventDefault();
-    const t = TOOLS[Number(e.key) - 1].id;
+    const t = TOOLS[digitOf(e) - 1].id;
     show(t, lastPath[t] ?? null);
   } else if (e.key === "Escape" && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
     void win.close();

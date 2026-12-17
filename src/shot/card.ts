@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "../styles/helpers.css";
 import { icon } from "../feed-icons";
+import { IS_MAC } from "../keys";
 
 export interface Shot {
   path: string;
@@ -92,7 +93,7 @@ export function buildShotCard(s: Shot, ui: CardUi, sound: (name: "click" | "erro
 
   const name = h("span", "feed-card-name shot-name", s.name.replace(/\.png$/i, ""));
   name.title = s.path;
-  const meta = h("span", "feed-card-meta", `${s.width} × ${s.height} · ${humanSize(s.size)} · Pictures\\Hatchling`);
+  const meta = h("span", "feed-card-meta", `${s.width} × ${s.height} · ${humanSize(s.size)} · ${IS_MAC ? "Pictures/Hatchling" : "Pictures\\Hatchling"}`);
   meta.title = s.folder;
 
   const reveal = button("Open folder", "folder", "shot-btn", () => void invoke("feed_reveal", { path: s.path }).catch(() => {}));

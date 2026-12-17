@@ -7,6 +7,7 @@ import "./styles/helpers-settings.css";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { CMD_EVENT, STATE_EVENT, type LofiCmd, type LofiState } from "./lofi/protocol";
+import { holdHint, IS_MAC, keyNames, weakKeysMessage } from "./keys";
 
 interface NoticeView {
   on: boolean;
@@ -175,7 +176,13 @@ function noticeCard(): HTMLElement {
 
 function shotCard(): HTMLElement {
   const { c, setState } = card("shot-card", "Screenshots");
-  const body = el("p", "body", "Pick Screenshot in the circle, then drag over the part you want, or choose Whole screen. Each one is saved in Pictures\\Hatchling and copied, ready to paste.");
+  const body = el(
+    "p",
+    "body",
+    IS_MAC
+      ? "Pick Screenshot in the circle, then drag over the part you want, or press Space and click a window. Each one is saved in Pictures/Hatchling and copied, ready to paste."
+      : "Pick Screenshot in the circle, then drag over the part you want, or choose Whole screen. Each one is saved in Pictures\\Hatchling and copied, ready to paste.",
+  );
   const sw = switchRow("shot-keys", "Take a screenshot with a shortcut", "Press it anywhere to start a screenshot.");
   const field = el("div", "field keys-field");
   const label = el("span", "label", "Shortcut");
@@ -191,7 +198,7 @@ function shotCard(): HTMLElement {
   const status = el("p", "status one");
   status.setAttribute("role", "status");
   field.append(label, keysRow, status);
-  const unsupported = el("p", "note", "Screenshots work on Windows for now.");
+  const unsupported = el("p", "note", "Screenshots work on Windows and macOS for now.");
   unsupported.hidden = true;
   c.append(body, sw.row, field, privacy("Screenshots stay on this computer."), unsupported);
 
@@ -199,7 +206,7 @@ function shotCard(): HTMLElement {
   let recording = false;
   let message: { text: string; kind: "info" | "ok" | "error" } | null = null;
 
-  const names = (s: string) => s.split("+").map((k) => (/^super$/i.test(k) ? "Win" : k.length === 1 ? k.toUpperCase() : k));
+  const names = (s: string) => keyNames(s);
 
   function render() {
     if (!view) return;
@@ -219,7 +226,7 @@ function shotCard(): HTMLElement {
     change.setAttribute("aria-pressed", String(recording));
     reset.hidden = recording || view.shortcut === SHOT_DEFAULT;
     const m = message ?? (view.shortcutError ? { text: view.shortcutError, kind: "error" as const } : null);
-    status.textContent = recording ? "Hold Ctrl, Alt or Shift and press a letter or number. Esc cancels." : (m?.text ?? "");
+    status.textContent = recording ? holdHint() : (m?.text ?? "");
     status.dataset.kind = recording ? "info" : (m?.kind ?? "info");
   }
 
@@ -269,7 +276,7 @@ function shotCard(): HTMLElement {
       const strong = mods.some((m) => m !== "Shift");
       recording = false;
       if (!key || (!strong && !/^F\d/.test(key))) {
-        message = { text: "Use Ctrl or Alt with a letter or a number, so it does not get in the way of typing.", kind: "error" };
+        message = { text: weakKeysMessage(), kind: "error" };
         return render();
       }
       message = null;
