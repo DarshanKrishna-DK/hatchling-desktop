@@ -8,8 +8,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { CardKind } from "../feed";
 import type { SfxName } from "../sfx/sfx";
-import { alertCard, breakDoneCard, focusDoneCard, remindCard, summaryCard } from "./cards";
-import { BREAK_MINUTES, doneFraction, endKey, leftLabel, type Firing, type FocusEnd, type FocusTimer, type ReminderView, type Summary } from "./model";
+import { alertCard, breakDoneCard, focusDoneCard, nudgeCard, remindCard, roundCard, summaryCard } from "./cards";
+import { BREAK_MINUTES, doneFraction, endKey, leftLabel, roundLabel, type Firing, type FocusEnd, type FocusTimer, type NudgeKind, type ReminderView, type RoundSwitch, type Summary } from "./model";
 
 interface Present {
   kind: CardKind;
@@ -45,7 +45,9 @@ type Item =
   | { kind: "alert"; firing: Firing }
   | { kind: "summary"; summary: Summary; asked: boolean }
   | { kind: "focus"; end: Extract<FocusEnd, { event: "focus" }> }
-  | { kind: "break" };
+  | { kind: "break" }
+  | { kind: "round"; sw: RoundSwitch }
+  | { kind: "nudge"; nudge: { kind: NudgeKind; title: string; text: string } };
 
 const IDLE: FocusTimer = { phase: "idle", totalMs: 0, endsAt: 0, pausedLeft: null };
 
@@ -70,8 +72,8 @@ export function initPlanner(host: PlannerHost) {
       const at = queue.findIndex((q) => q.kind !== "alert");
       queue.splice(at === -1 ? queue.length : at, 0, item);
     } else {
-      // One of each other kind is enough.
-      const same = queue.findIndex((q) => q.kind === item.kind);
+      // One of each other kind is enough (a nudge: one of each sort).
+      const same = queue.findIndex((q) => q.kind === item.kind && (q.kind !== "nudge" || item.kind !== "nudge" || q.nudge.kind === item.nudge.kind));
       if (same !== -1) queue.splice(same, 1);
       queue.push(item);
     }
@@ -99,7 +101,7 @@ export function initPlanner(host: PlannerHost) {
     const shown = await show(item).catch(() => false);
     if (!shown) {
       // Busy after all: try again when the mascot is free (see `free`).
-      if (item.kind === "alert" || item.kind === "focus" || item.kind === "break") queue.unshift(item);
+      if (item.kind === "alert" || item.kind === "focus" || item.kind === "break" || item.kind === "round" || item.kind === "nudge") queue.unshift(item);
     }
   }
 
@@ -115,6 +117,8 @@ export function initPlanner(host: PlannerHost) {
       const c = summaryCard(item.summary, () => host.close());
       return put({ kind: "summary", card: c.card, keys: item.asked, face: "happy", sound: item.asked ? undefined : ["chime", 0.25] });
     }
+    if (item.kind === "round") return showRound(item.sw);
+    if (item.kind === "nudge") return showNudge(item.nudge);
     if (item.kind === "focus") {
       const c = focusDoneCard(item.end, {
         rest: () => {
@@ -135,6 +139,50 @@ export function initPlanner(host: PlannerHost) {
     });
     // Gently: no jump, a soft chime.
     return put({ kind: "focus", card: c.card, focus: c.focus, face: "happy", sound: ["chime", 0.2] });
+  }
+
+  /** The card of a switch in rounds, while it still matters (a break card goes when the break does). */
+  let roundEl: HTMLDivElement | null = null;
+  async function showRound(sw: RoundSwitch): Promise<boolean> {
+    const stale = sw === "finished" ? timer.phase !== "idle" : sw === "work" ? timer.phase !== "focus" : timer.phase !== "break";
+    if (stale) return true;
+    const act = (what: string) => {
+      void invoke("focus_do", { what, minutes: null }).catch(() => {});
+      host.close();
+    };
+    const c = roundCard(sw, timer, { skipBreak: () => act("skip"), endRounds: () => act("stop"), close: () => host.close() });
+    roundEl = c.card;
+    // A stretch or a yawn for the breaks, a cheer at the very end. Gently: a soft chime.
+    const move = sw === "finished" ? "celebrate" : "yawn";
+    return put({ kind: "focus", card: c.card, focus: c.focus, move, face: "happy", sound: sw === "finished" ? ["success", 0.4] : ["chime", 0.2], onGone: () => { if (roundEl === c.card) roundEl = null; } });
+  }
+
+  /** A break nudge: a small bubble with Done and Later. Put away without an answer means Later. */
+  async function showNudge(n: { kind: NudgeKind; title: string; text: string }): Promise<boolean> {
+    let answered = false;
+    const answer = (what: "done" | "later") => {
+      answered = true;
+      void invoke("nudge_answer", { kind: n.kind, what }).catch(() => {});
+      if (what === "done") host.sound("pop", 0.25);
+      host.close();
+    };
+    // Focus work started while it waited: it comes back later.
+    if (timer.phase === "focus") {
+      answer("later");
+      return true;
+    }
+    const c = nudgeCard(n.kind, n.title, n.text, { done: () => answer("done"), later: () => answer("later") });
+    host.wake();
+    return put({
+      kind: "focus",
+      card: c.card,
+      focus: c.focus,
+      face: "happy",
+      sound: ["chime", 0.2],
+      onGone: () => {
+        if (!answered) void invoke("nudge_answer", { kind: n.kind, what: "later" }).catch(() => {});
+      },
+    });
   }
 
   async function showAlert(f: Firing): Promise<boolean> {
@@ -198,11 +246,12 @@ export function initPlanner(host: PlannerHost) {
   let lastMinutes = 25;
   let lastEnd: string | null = null;
 
-  function onFocus(p: { timer: FocusTimer; end?: FocusEnd | null; now: number }) {
+  function onFocus(p: { timer: FocusTimer; end?: FocusEnd | null; now: number; switch?: RoundSwitch | null }) {
     const was = timer.phase;
     timer = p.timer ?? IDLE;
     skew = p.now - Date.now();
-    if (timer.phase === "focus") lastMinutes = Math.max(1, Math.round(timer.totalMs / 60_000));
+    const inRounds = (timer.rounds ?? 0) > 0;
+    if (timer.phase === "focus" && !inRounds) lastMinutes = Math.max(1, Math.round(timer.totalMs / 60_000));
     host.setFocusing(timer.phase === "focus");
     if (timer.phase === "focus" && was !== "focus" && !host.busy()) host.sound("bloom", 0.15);
     // An end is handled once, however often it is heard.
@@ -210,13 +259,25 @@ export function initPlanner(host: PlannerHost) {
     const end = k !== null && k === lastEnd ? null : p.end;
     if (k !== null) lastEnd = k;
     if (end?.event === "focus") {
-      if (end.how === "done") enqueue({ kind: "focus", end });
+      if (end.how === "done" && !p.switch) enqueue({ kind: "focus", end });
       // Skip means "end it now and take the break".
       else if (end.how === "skipped" && timer.phase === "idle") void invoke("focus_do", { what: "break", minutes: BREAK_MINUTES }).catch(() => {});
-    } else if (end?.event === "break" && end.how === "done") {
+    } else if (end?.event === "break" && end.how === "done" && !p.switch) {
       enqueue({ kind: "break" });
     }
+    if (end && p.switch) switchTo(p.switch);
     drawRing();
+  }
+
+  /** Rounds move on: the card of the one before goes, the mascot reacts to the new one. */
+  function switchTo(sw: RoundSwitch) {
+    if (roundEl && current === roundEl) host.close();
+    if (sw === "work") {
+      // Back to work: the focused face (setFocusing) and a soft sound, no card.
+      if (!host.busy()) host.sound("bloom", 0.2);
+      return;
+    }
+    enqueue({ kind: "round", sw });
   }
 
   // The small ring beside the mascot: how much of the session or the break is done.
@@ -228,6 +289,10 @@ export function initPlanner(host: PlannerHost) {
   ring.hidden = true;
   host.box.append(ring);
   const doneArc = ring.querySelector<SVGCircleElement>(".done")!;
+  // "2 of 4" under the ring while rounds run.
+  const roundText = document.createElement("span");
+  roundText.className = "focus-round";
+  ring.append(roundText);
   let ringTimer = 0;
 
   function drawRing() {
@@ -241,7 +306,10 @@ export function initPlanner(host: PlannerHost) {
     const now = Date.now() + skew;
     ring.dataset.phase = timer.phase;
     ring.dataset.paused = String(timer.pausedLeft !== null);
-    ring.title = leftLabel(timer, now);
+    const round = roundLabel(timer);
+    roundText.textContent = round ?? "";
+    roundText.hidden = !round;
+    ring.title = round ? `${timer.long ? "Long break" : timer.phase === "break" ? "Break" : "Round"}, ${round}. ${leftLabel(timer, now)}` : leftLabel(timer, now);
     doneArc.style.strokeDashoffset = String(100 - doneFraction(timer, now) * 100);
     if (timer.pausedLeft === null) ringTimer = window.setTimeout(drawRing, 1000);
   }
@@ -255,7 +323,8 @@ export function initPlanner(host: PlannerHost) {
 
   async function start() {
     await listen<Firing>("pet:remind", (e) => enqueue({ kind: "alert", firing: e.payload }));
-    await listen<{ timer: FocusTimer; end?: FocusEnd | null; now: number }>("pet:focus", (e) => onFocus(e.payload));
+    await listen<{ timer: FocusTimer; end?: FocusEnd | null; now: number; switch?: RoundSwitch | null }>("pet:focus", (e) => onFocus(e.payload));
+    await listen<{ kind: NudgeKind; title: string; text: string }>("pet:nudge", (e) => enqueue({ kind: "nudge", nudge: e.payload }));
     await listen<Summary>("pet:summary", (e) => enqueue({ kind: "summary", summary: e.payload, asked: false }));
     await listen<string>("pet:open", (e) => {
       if (e.payload === "remind" || e.payload === "summary") void open(e.payload);

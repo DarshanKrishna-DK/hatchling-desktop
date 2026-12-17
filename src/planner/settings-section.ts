@@ -8,7 +8,7 @@ import "../styles/planner.css";
 import type { Settings } from "../shared";
 import { remindForm } from "./cards";
 import { closeSheet, timeField } from "./pickers";
-import { hhmm, minuteOf, minutesText, repeatLabel, type ReminderView, type Summary } from "./model";
+import { everyLabel, hhmm, holdValue, minuteOf, minutesText, NUDGE_KINDS, NUDGE_LIMITS, NUDGE_NAMES, POMODORO_DEFAULT, POMODORO_LIMITS, repeatLabel, stepValue, type NudgeKind, type Pomodoro, type ReminderView, type Summary } from "./model";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -122,9 +122,112 @@ export function initPlannerSettings() {
     void invoke("set_planner", { summaryOn: on }).catch(() => apply(current));
   });
 
+  // ---------- Rounds and break nudges ----------
+
+  /** A small control: a label, a value, and a step down and up (never a system box). */
+  function stepper(label: string, show: (v: number) => string, lim: { min: number; max: number; step: number }, change: (v: number) => void) {
+    const row = document.createElement("div");
+    row.className = "pl-stepper";
+    const name = document.createElement("span");
+    name.className = "pl-stepper-label";
+    name.textContent = label;
+    const mk = (text: string, aria: string) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "pl-step-btn";
+      b.textContent = text;
+      b.setAttribute("aria-label", `${aria} ${label}`);
+      return b;
+    };
+    const less = mk("\u2212", "Less");
+    const more = mk("+", "More");
+    const out = document.createElement("span");
+    out.className = "pl-stepper-value";
+    out.setAttribute("aria-live", "polite");
+    let value = lim.min;
+    const draw = () => {
+      out.textContent = show(value);
+      less.disabled = value <= lim.min;
+      more.disabled = value >= lim.max;
+    };
+    less.addEventListener("click", () => {
+      value = stepValue(value, -1, lim);
+      draw();
+      change(value);
+    });
+    more.addEventListener("click", () => {
+      value = stepValue(value, 1, lim);
+      draw();
+      change(value);
+    });
+    row.append(name, less, out, more);
+    return {
+      el: row,
+      set(v: number) {
+        value = v;
+        draw();
+      },
+    };
+  }
+
+  const pomoHost = $("pomo-steppers");
+  const pomoRows: Record<keyof Pomodoro, ReturnType<typeof stepper>> = {
+    rounds: stepper("Rounds", (v) => `${v}`, POMODORO_LIMITS.rounds, (v) => void invoke("set_pomodoro", { rounds: v }).catch(() => apply(current))),
+    work: stepper("Focus", (v) => `${v} min`, POMODORO_LIMITS.work, (v) => void invoke("set_pomodoro", { work: v }).catch(() => apply(current))),
+    short: stepper("Short break", (v) => `${v} min`, POMODORO_LIMITS.short, (v) => void invoke("set_pomodoro", { short: v }).catch(() => apply(current))),
+    long: stepper("Long break", (v) => `${v} min`, POMODORO_LIMITS.long, (v) => void invoke("set_pomodoro", { long: v }).catch(() => apply(current))),
+  };
+  pomoHost.append(...Object.values(pomoRows).map((r) => r.el));
+
+  const nudgeHost = $("nudge-list");
+  const nudgeRows = {} as Record<NudgeKind, { on: HTMLButtonElement; every: ReturnType<typeof stepper>; box: HTMLElement }>;
+  for (const k of NUDGE_KINDS) {
+    const box = document.createElement("div");
+    box.className = "pl-nudge-row";
+    const copy = document.createElement("div");
+    copy.className = "switch-copy";
+    const title = document.createElement("span");
+    title.className = "switch-label";
+    title.id = `nudge-${k}-label`;
+    title.textContent = NUDGE_NAMES[k].title;
+    const hint = document.createElement("span");
+    hint.className = "switch-hint";
+    hint.textContent = NUDGE_NAMES[k].hint;
+    copy.append(title, hint);
+    const on = document.createElement("button");
+    on.type = "button";
+    on.className = "switch";
+    on.setAttribute("role", "switch");
+    on.setAttribute("aria-checked", "false");
+    on.setAttribute("aria-labelledby", title.id);
+    on.innerHTML = '<span class="knob" aria-hidden="true"></span>';
+    on.addEventListener("click", () => {
+      const next = on.getAttribute("aria-checked") !== "true";
+      on.setAttribute("aria-checked", String(next));
+      box.classList.toggle("off", !next);
+      void invoke("set_nudge", { kind: k, on: next }).catch(() => apply(current));
+    });
+    const every = stepper("How often", everyLabel, NUDGE_LIMITS, (v) => void invoke("set_nudge", { kind: k, every: v }).catch(() => apply(current)));
+    const top = document.createElement("div");
+    top.className = "switch-row";
+    top.append(copy, on);
+    box.append(top, every.el);
+    nudgeHost.append(box);
+    nudgeRows[k] = { on, every, box };
+  }
+
   function apply(s: Settings | null) {
     if (!s) return;
     current = s;
+    for (const key of Object.keys(pomoRows) as (keyof Pomodoro)[]) {
+      pomoRows[key].set(holdValue(s.pomodoro?.[key], POMODORO_LIMITS[key], POMODORO_DEFAULT[key]));
+    }
+    for (const k of NUDGE_KINDS) {
+      const n = s.nudges?.[k];
+      nudgeRows[k].on.setAttribute("aria-checked", String(!!n?.on));
+      nudgeRows[k].box.classList.toggle("off", !n?.on);
+      nudgeRows[k].every.set(holdValue(n?.every, NUDGE_LIMITS, 60));
+    }
     ring.setAttribute("aria-checked", String(s.focusRing));
     summaryOn.setAttribute("aria-checked", String(s.summaryOn));
     atField.classList.toggle("off", !s.summaryOn);

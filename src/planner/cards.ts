@@ -10,6 +10,7 @@ import {
   defaultTime,
   focusDoneText,
   hhmm,
+  switchText,
   quickChips,
   REPEATS,
   resolveWhen,
@@ -19,7 +20,10 @@ import {
   ymd,
   type Chip,
   type FocusEnd,
+  type FocusTimer,
   type Firing,
+  type NudgeKind,
+  type RoundSwitch,
   type ReminderView,
   type Repeat,
   type Summary,
@@ -308,4 +312,34 @@ export function breakDoneCard(act: { again(): void; done(): void }) {
   foot.append(button("Done for now", "quiet", act.done), again);
   card.append(foot);
   return { card, focus: () => again.focus() };
+}
+
+/** A switch in rounds: a break starts (skip it, or end the rounds), the next round starts, or all are done. */
+export function roundCard(sw: RoundSwitch, timer: FocusTimer, act: { skipBreak(): void; endRounds(): void; close(): void }) {
+  const t = switchText(sw, timer);
+  const card = shell("pl-focus pl-round", t.title, sw === "work" ? "clock" : sw === "finished" ? "check" : "cup", act.close);
+  card.append(h("p", "pl-big", t.line));
+  const foot = h("div", "pl-actions");
+  let first: HTMLButtonElement = button("Got it", "primary", act.close);
+  if (sw === "break" || sw === "longbreak") {
+    first = button("Skip break", "plain", act.skipBreak);
+    foot.append(button("End rounds", "quiet", act.endRounds), first);
+  } else if (sw === "work") {
+    foot.append(button("End rounds", "quiet", act.endRounds), first);
+  } else {
+    foot.append(first);
+  }
+  card.append(foot);
+  return { card, focus: () => first.focus() };
+}
+
+/** A small speech bubble from the mascot: stretch, drink water or rest your eyes. */
+export function nudgeCard(kind: NudgeKind, title: string, text: string, act: { done(): void; later(): void }) {
+  const card = shell(`pl-focus pl-nudge pl-nudge-${kind}`, title, kind === "water" ? "cup" : kind === "eyes" ? "clock" : "sun", null);
+  card.append(h("p", "pl-big", text));
+  const done = button("Done", "primary", act.done);
+  const foot = h("div", "pl-actions");
+  foot.append(button("Later", "quiet", act.later), done);
+  card.append(foot);
+  return { card, focus: () => done.focus() };
 }

@@ -40,7 +40,15 @@ export interface FocusTimer {
   totalMs: number;
   endsAt: number;
   pausedLeft: number | null;
+  /** Pomodoro rounds: this phase's round (from 1) and how many there are. 0 or missing: no rounds. */
+  round?: number;
+  rounds?: number;
+  /** The long break after the last round. */
+  long?: boolean;
 }
+
+/** What the mascot moves on to in rounds (sent with the end of a phase). */
+export type RoundSwitch = "break" | "longbreak" | "work" | "finished";
 
 export type FocusEnd =
   | { event: "focus"; secs: number; minutes: number; how: "done" | "skipped" | "stopped" }
@@ -251,6 +259,75 @@ export function leftLabel(t: FocusTimer, nowMs: number): string {
   const min = Math.ceil(ms / 60_000);
   const left = ms < 60_000 ? "Less than a minute left" : `${min} min left`;
   return t.pausedLeft !== null ? `Paused, ${left.charAt(0).toLowerCase()}${left.slice(1)}` : left;
+}
+
+// ---------- Pomodoro rounds ----------
+
+export interface Pomodoro {
+  rounds: number;
+  work: number;
+  short: number;
+  long: number;
+}
+
+/** The limits of the four numbers (the same as src-tauri/src/rounds.rs). */
+export const POMODORO_LIMITS = {
+  rounds: { min: 2, max: 8, step: 1 },
+  work: { min: 5, max: 90, step: 5 },
+  short: { min: 1, max: 30, step: 1 },
+  long: { min: 5, max: 60, step: 5 },
+} as const;
+
+export const POMODORO_DEFAULT: Pomodoro = { rounds: 4, work: 25, short: 5, long: 15 };
+
+/** One step up or down inside the limits. */
+export function stepValue(v: number, dir: 1 | -1, lim: { min: number; max: number; step: number }): number {
+  // Land on the grid of steps first, so 25 with a step of 10 goes to 30 or 20, not 35.
+  const next = dir > 0 ? (Math.floor(v / lim.step) + 1) * lim.step : (Math.ceil(v / lim.step) - 1) * lim.step;
+  return Math.min(lim.max, Math.max(lim.min, next));
+}
+
+/** Hold a number the user typed or an old file holds inside the limits. */
+export function holdValue(v: unknown, lim: { min: number; max: number }, fallback: number): number {
+  const n = typeof v === "number" && Number.isFinite(v) ? Math.round(v) : fallback;
+  return Math.min(lim.max, Math.max(lim.min, n));
+}
+
+/** "2 of 4" while rounds run, else null. */
+export function roundLabel(t: FocusTimer): string | null {
+  return t.phase !== "idle" && (t.rounds ?? 0) > 0 ? `${t.round ?? 1} of ${t.rounds}` : null;
+}
+
+/** The card at a switch in rounds: title, line and what the break is called. */
+export function switchText(sw: RoundSwitch, t: FocusTimer): { title: string; line: string } {
+  const minutes = Math.max(1, Math.round(t.totalMs / 60_000));
+  if (sw === "finished") return { title: "Rounds done", line: "All your rounds are done. Well done." };
+  if (sw === "work") return { title: `Round ${t.round ?? 1} of ${t.rounds ?? 1}`, line: `Back to focus for ${minutes} minutes.` };
+  const long = sw === "longbreak";
+  return { title: long ? "Long break" : "Short break", line: `Round ${t.round ?? 1} of ${t.rounds ?? 1} is done. Rest for ${minutes} minutes.` };
+}
+
+// ---------- Break nudges ----------
+
+export type NudgeKind = "stretch" | "water" | "eyes";
+export interface NudgeSetting {
+  on: boolean;
+  every: number;
+}
+export type Nudges = Record<NudgeKind, NudgeSetting>;
+export const NUDGE_KINDS: NudgeKind[] = ["stretch", "water", "eyes"];
+export const NUDGE_LIMITS = { min: 5, max: 240, step: 5 } as const;
+export const NUDGE_NAMES: Record<NudgeKind, { title: string; hint: string }> = {
+  stretch: { title: "Stretch", hint: "A reminder to stand up and stretch." },
+  water: { title: "Drink water", hint: "A reminder to have a glass of water." },
+  eyes: { title: "Rest your eyes", hint: "The 20-20-20 rule: look 20 feet away for 20 seconds." },
+};
+
+/** "every 20 min", "every hour", "every 90 min". */
+export function everyLabel(minutes: number): string {
+  if (minutes === 60) return "every hour";
+  if (minutes > 60 && minutes % 60 === 0) return `every ${minutes / 60} hours`;
+  return `every ${minutes} min`;
 }
 
 /** How much of the phase is done, 0 to 1. */

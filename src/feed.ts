@@ -929,6 +929,16 @@ export function initFeed(host: FeedHost) {
         },
       }));
       list.push({
+        label: "Rounds",
+        hint: "Focus",
+        pill: true,
+        caption: ["Focus", "Rounds of focus with short breaks and a long one. Set the numbers in Settings"],
+        run: () => {
+          host.focusDo("rounds");
+          void finish();
+        },
+      });
+      list.push({
         label: "Custom",
         hint: "Focus",
         pill: true,
@@ -954,13 +964,14 @@ export function initFeed(host: FeedHost) {
     }
     const paused = t.pausedLeft !== null;
     const inBreak = t.phase === "break";
+    const inRounds = (t.rounds ?? 0) > 0;
     const ring = host.focusRing();
     const list: RingItem[] = [
       paused
         ? { label: "Resume", hint: inBreak ? "Carry on with the break" : "Carry on focusing", icon: "play", primary: true, run: step("resume") }
         : { label: "Pause", hint: "Stop the clock for now", icon: "pause", run: step("pause") },
-      { label: "Skip", hint: inBreak ? "End the break now" : "End this session now and take the break", icon: "skip", run: step("skip") },
-      { label: "Stop", hint: inBreak ? "End the break" : "End the session. The time so far still counts", icon: "stop", run: step("stop") },
+      { label: inRounds && inBreak ? "Skip break" : "Skip", hint: inBreak ? (inRounds ? "End the break now and start the next round" : "End the break now") : "End this session now and take the break", icon: "skip", run: step("skip") },
+      { label: inRounds ? "End rounds" : "Stop", hint: inRounds ? "End the rounds. The time so far still counts" : inBreak ? "End the break" : "End the session. The time so far still counts", icon: "stop", run: step("stop") },
       {
         label: ring ? "Hide ring" : "Show ring",
         hint: ring ? "Hide the small timer beside me" : "Show the small timer beside me",

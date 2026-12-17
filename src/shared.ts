@@ -36,6 +36,9 @@ export interface Settings {
   /** The daily summary comes up by itself at `summaryAt` ("18:00"). */
   summaryOn: boolean;
   summaryAt: string;
+  /** Pomodoro rounds and break nudges (see src-tauri/src/rounds.rs and nudges.rs). */
+  pomodoro: { rounds: number; work: number; short: number; long: number };
+  nudges: Record<"stretch" | "water" | "eyes", { on: boolean; every: number }>;
 }
 
 /** What the app says about who is signed in (see src-tauri/src/access.rs). */

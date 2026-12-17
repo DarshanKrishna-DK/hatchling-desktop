@@ -29,6 +29,11 @@ pub struct Timer {
     pub ends_at: u64,
     /// Time left while paused.
     pub paused_left: Option<u64>,
+    /// Pomodoro rounds: the round this phase belongs to (from 1) and how many there are; 0 when
+    /// no rounds run. long marks the long break.
+    pub round: u32,
+    pub rounds: u32,
+    pub long: bool,
 }
 
 /// A phase that came to an end, and how.
@@ -66,7 +71,7 @@ impl Timer {
 
     fn begin(&mut self, phase: Phase, minutes: u32, now: u64) {
         let total = minutes.clamp(MIN_MINUTES, MAX_MINUTES) as u64 * 60_000;
-        *self = Timer { phase, total_ms: total, ends_at: now + total, paused_left: None };
+        *self = Timer { phase, total_ms: total, ends_at: now + total, paused_left: None, round: 0, rounds: 0, long: false };
     }
 
     /// Start a focus session. Whatever ran before ends without counting.

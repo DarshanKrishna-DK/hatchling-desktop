@@ -66,6 +66,10 @@ pub struct Config {
     /// The daily summary comes up by itself at `summary_at` (local time, "18:00").
     pub summary_on: bool,
     pub summary_at: String,
+    /// Pomodoro rounds in Focus: how many, and how long work and the breaks are.
+    pub pomodoro: crate::rounds::PomodoroConfig,
+    /// Break nudges (stretch, water, eyes), each with its own switch and interval. All off.
+    pub nudges: crate::nudges::NudgesConfig,
     /// The last mascot the website asked for ("Use on Desktop"). Switched to once; after that
     /// the user's own pick in the app wins until the website asks for another.
     pub desktop_mascot_applied: Option<String>,
@@ -108,6 +112,8 @@ impl Default for Config {
             press_hook: String::new(),
             summary_on: true,
             summary_at: "18:00".into(),
+            pomodoro: Default::default(),
+            nudges: Default::default(),
             desktop_mascot_applied: None,
         }
     }
@@ -127,6 +133,8 @@ impl Config {
                 cfg.mascot_id = None;
             }
         }
+        cfg.pomodoro = cfg.pomodoro.clamped();
+        cfg.nudges = cfg.nudges.clamped();
         if crate::clock::parse_time(&cfg.summary_at).is_none() {
             cfg.summary_at = "18:00".into();
         }
@@ -197,6 +205,8 @@ mod tests {
         assert!(cfg.feed_out_dir.is_none(), "results go next to the file by default");
         assert_eq!(cfg.feed_shortcut, DEFAULT_FEED_SHORTCUT);
         assert_eq!(cfg.hook_token.len(), 64);
+        assert_eq!(cfg.pomodoro, crate::rounds::PomodoroConfig::default(), "4 rounds of 25 minutes by default");
+        assert!(!cfg.nudges.stretch.on && !cfg.nudges.water.on && !cfg.nudges.eyes.on, "nudges are off by default");
         assert!(cfg.summary_on && cfg.summary_at == "18:00", "the summary comes at 6 PM by default");
         assert!(cfg.focus_ring);
         cfg.save(&path).unwrap();

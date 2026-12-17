@@ -43,3 +43,23 @@ pub fn idle_seconds() -> Option<u64> {
 pub fn idle_seconds() -> Option<u64> {
     None
 }
+
+/// A full-screen app, a game or a presentation is in front: nothing should interrupt it.
+/// Windows only (the shell knows); elsewhere it says no.
+#[cfg(windows)]
+pub fn presenting() -> bool {
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn SHQueryUserNotificationState(state: *mut i32) -> i32;
+    }
+    let mut s = 0i32;
+    // SAFETY: `s` is a valid out pointer for the call.
+    let hr = unsafe { SHQueryUserNotificationState(&mut s) };
+    // 2 busy (full screen), 3 Direct3D full screen, 4 presentation mode.
+    hr >= 0 && matches!(s, 2..=4)
+}
+
+#[cfg(not(windows))]
+pub fn presenting() -> bool {
+    false
+}

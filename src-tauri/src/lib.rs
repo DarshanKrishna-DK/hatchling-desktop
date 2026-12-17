@@ -10,6 +10,8 @@ mod droptarget;
 mod feed;
 mod feeding;
 mod focus;
+mod nudges;
+mod rounds;
 mod hit;
 mod hook;
 mod workbench;
@@ -166,6 +168,9 @@ struct Settings {
     /// The daily summary comes up by itself at `summary_at` ("18:00").
     summary_on: bool,
     summary_at: String,
+    /// Pomodoro rounds and break nudges (see rounds.rs and nudges.rs).
+    pomodoro: rounds::PomodoroConfig,
+    nudges: nudges::NudgesConfig,
 }
 
 fn settings_of(app: &AppHandle) -> Settings {
@@ -195,6 +200,8 @@ fn settings_of(app: &AppHandle) -> Settings {
         focus_ring: cfg.focus_ring,
         summary_on: cfg.summary_on,
         summary_at: cfg.summary_at.clone(),
+        pomodoro: cfg.pomodoro,
+        nudges: cfg.nudges,
     }
 }
 
@@ -1076,6 +1083,9 @@ pub fn run() {
             planner::focus_do,
             planner::summary_today,
             planner::daily_music,
+            planner::set_pomodoro,
+            planner::set_nudge,
+            planner::nudge_answer,
             planner::set_planner
         ]))
         .setup(|app| {

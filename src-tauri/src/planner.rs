@@ -13,7 +13,9 @@
 use crate::clock::{self, Local, SystemZone, Zone};
 use crate::daily::{self, Count, Stats, Summary};
 use crate::focus::{self, End, Timer};
+use crate::nudges::{self, Kind};
 use crate::reminders::{self, Firing, Reminder, Repeat};
+use crate::rounds::{self, Next};
 use crate::{PET, SETTINGS, access, state};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -37,6 +39,9 @@ pub struct Planner {
     /// The ones the page said it showed.
     seen: Mutex<HashSet<String>>,
     timer: Mutex<Timer>,
+    /// Pomodoro rounds that are going on, if any.
+    plan: Mutex<Option<rounds::Plan>>,
+    nudges: Mutex<nudges::Scheduler>,
     stats: Mutex<Stats>,
     /// Wakes the thread early when something changes.
     nudge: (Mutex<bool>, Condvar),
@@ -81,6 +86,8 @@ impl Planner {
             pending: Mutex::new(Vec::new()),
             seen: Mutex::new(HashSet::new()),
             timer: Mutex::new(Timer::default()),
+            plan: Mutex::new(None),
+            nudges: Mutex::new(nudges::Scheduler::default()),
             nudge: (Mutex::new(false), Condvar::new()),
             tray: Mutex::new(None),
         }
@@ -206,9 +213,10 @@ fn fire(app: &AppHandle, f: Firing) {
 /// Only to the mascot's window. A page's `listen` hears an event sent to any window, so a copy
 /// for Settings (which never used it) reached the mascot twice, and the Focus done card came
 /// back once after "Not now".
-fn focus_changed(app: &AppHandle, end: Option<&End>) {
+fn focus_changed(app: &AppHandle, end: Option<&End>, switch: Option<&str>) {
     let t = planner(app).timer.lock().unwrap().clone();
-    let payload = json!({ "timer": t, "end": end, "now": now_ms() });
+    // switch: in rounds, what the mascot moves on to ("break", "longbreak", "work" or "finished").
+    let payload = json!({ "timer": t, "end": end, "now": now_ms(), "switch": switch });
     let _ = app.emit_to(PET, "pet:focus", &payload);
 }
 
@@ -218,10 +226,53 @@ fn focus_ended(app: &AppHandle, end: End) {
             count(app, Count::Focus { secs: *secs, session: end.session() });
         }
     }
-    if state(app).hidden.load(Ordering::SeqCst) && matches!(end, End::Focus { how: focus::How::Done, .. }) {
-        notify(app, "Focus done", "Nice work. Time for a short break.");
+    let next = advance_rounds(app, &end);
+    let hidden = state(app).hidden.load(Ordering::SeqCst);
+    if hidden {
+        let rounds_of = |r: u32| format!("Round {r} of {}", planner(app).timer.lock().unwrap().rounds.max(r));
+        match next {
+            Some(Next::Break { minutes, long }) => {
+                let r = planner(app).timer.lock().unwrap().round;
+                let title = if long { "Long break" } else { "Break time" };
+                notify(app, title, &format!("{} done. Rest for {minutes} minutes.", rounds_of(r)));
+            }
+            Some(Next::Work { round, .. }) => notify(app, "Back to focus", &format!("{} starts now.", rounds_of(round))),
+            Some(Next::Finished) => notify(app, "Rounds done", "All your rounds are done. Well done."),
+            None if matches!(end, End::Focus { how: focus::How::Done, .. }) => notify(app, "Focus done", "Nice work. Time for a short break."),
+            None => {}
+        }
     }
-    focus_changed(app, Some(&end));
+    let switch = match next {
+        Some(Next::Break { long: true, .. }) => Some("longbreak"),
+        Some(Next::Break { .. }) => Some("break"),
+        Some(Next::Work { .. }) => Some("work"),
+        Some(Next::Finished) => Some("finished"),
+        None => None,
+    };
+    focus_changed(app, Some(&end), switch);
+}
+
+/// In rounds, a phase that ended starts the next one. Returns what came next, or None when
+/// no rounds run (or they were stopped).
+fn advance_rounds(app: &AppHandle, end: &End) -> Option<Next> {
+    let p = planner(app);
+    // Always the timer first, then the plan (focus_do takes them in that order too).
+    let mut t = p.timer.lock().unwrap();
+    let mut plan = p.plan.lock().unwrap();
+    let next = plan.as_mut()?.after(end);
+    let now = now_ms();
+    match next {
+        None | Some(Next::Finished) => *plan = None,
+        Some(Next::Break { minutes, long }) => {
+            t.start_break(minutes, now);
+            (t.round, t.rounds, t.long) = (plan.as_ref().map_or(0, |x| x.round), plan.as_ref().map_or(0, |x| x.cfg.rounds), long);
+        }
+        Some(Next::Work { minutes, round }) => {
+            t.start(minutes, now);
+            (t.round, t.rounds, t.long) = (round, plan.as_ref().map_or(0, |x| x.cfg.rounds), false);
+        }
+    }
+    next
 }
 
 /// The thread that keeps time.
@@ -265,6 +316,7 @@ pub fn spawn(app: &AppHandle) {
             if let Some(end) = end {
                 focus_ended(&app, end);
             }
+            nudge_tick(&app);
             // Once a minute: the summary. At midnight the tray's "Today" and "Tomorrow" move on.
             if now / 60 != last_minute {
                 last_minute = now / 60;
@@ -279,6 +331,24 @@ pub fn spawn(app: &AppHandle) {
             }
         }
     });
+}
+
+/// Break nudges: ask the scheduler what is due, unless something must not be interrupted.
+fn nudge_tick(app: &AppHandle) {
+    let cfg = state(app).cfg.lock().unwrap().nudges;
+    if ![cfg.stretch, cfg.water, cfg.eyes].iter().any(|s| s.on) {
+        return;
+    }
+    let p = planner(app);
+    let working = p.timer.lock().unwrap().phase == focus::Phase::Focus;
+    let wait = working
+        || state(app).hidden.load(Ordering::SeqCst)
+        || crate::idle::idle_seconds().is_some_and(|s| s >= nudges::AWAY_SECS)
+        || crate::idle::presenting();
+    let due = p.nudges.lock().unwrap().tick(&cfg, now_ms(), wait);
+    for k in due {
+        let _ = app.emit_to(PET, "pet:nudge", json!({ "kind": k, "title": k.title(), "text": k.text() }));
+    }
 }
 
 fn summary_tick(app: &AppHandle, zone: &dyn Zone, now: i64) {
@@ -505,11 +575,26 @@ pub fn focus_do(app: AppHandle, what: String, minutes: Option<u32>) -> Result<()
                     return Err("Pick 1 to 180 minutes.".into());
                 }
                 // A session that was running ends here; its time so far counts.
+                *p.plan.lock().unwrap() = None;
                 let before = t.stop(now);
                 t.start(m, now);
                 before
             }
+            "rounds" => {
+                // Rounds with the numbers from Settings: work, break, ... then a long break.
+                let cfg = state(&app).cfg.lock().unwrap().pomodoro;
+                let plan = rounds::Plan::new(cfg);
+                *p.plan.lock().unwrap() = None;
+                let before = t.stop(now);
+                if let Next::Work { minutes, round } = plan.first() {
+                    t.start(minutes, now);
+                    (t.round, t.rounds) = (round, plan.cfg.rounds);
+                }
+                *p.plan.lock().unwrap() = Some(plan);
+                before
+            }
             "break" => {
+                *p.plan.lock().unwrap() = None;
                 let before = t.stop(now);
                 t.start_break(minutes.unwrap_or(focus::BREAK_MINUTES).clamp(1, 30), now);
                 before
@@ -523,13 +608,16 @@ pub fn focus_do(app: AppHandle, what: String, minutes: Option<u32>) -> Result<()
                 None
             }
             "skip" => t.skip(now),
-            "stop" => t.stop(now),
+            "stop" => {
+                *p.plan.lock().unwrap() = None;
+                t.stop(now)
+            }
             _ => return Err("Unknown focus step.".into()),
         }
     };
     match end {
         Some(e) => focus_ended(&app, e),
-        None => focus_changed(&app, None),
+        None => focus_changed(&app, None, None),
     }
     planner(&app).wake();
     Ok(())
@@ -544,6 +632,48 @@ pub fn summary_today(app: AppHandle) -> Summary {
 #[tauri::command]
 pub fn daily_music(app: AppHandle, secs: u64, mood: String) {
     count(&app, Count::Music { secs, mood });
+}
+
+/// Done or Later for a nudge that was shown.
+#[tauri::command]
+pub fn nudge_answer(app: AppHandle, kind: Kind, what: String) -> Result<(), String> {
+    let cfg = state(&app).cfg.lock().unwrap().nudges;
+    let p = planner(&app);
+    let mut s = p.nudges.lock().unwrap();
+    match what.as_str() {
+        "done" => s.done(&cfg, kind, now_ms()),
+        "later" => s.later(&cfg, kind, now_ms()),
+        _ => return Err("Unknown answer.".into()),
+    }
+    Ok(())
+}
+
+/// The numbers for rounds, each held inside its limits.
+#[tauri::command]
+pub fn set_pomodoro(app: AppHandle, rounds: Option<u32>, work: Option<u32>, short: Option<u32>, long: Option<u32>) -> Result<(), String> {
+    let st = state(&app);
+    {
+        let mut cfg = st.cfg.lock().unwrap();
+        let mut p = cfg.pomodoro;
+        p.rounds = rounds.unwrap_or(p.rounds);
+        p.work = work.unwrap_or(p.work);
+        p.short = short.unwrap_or(p.short);
+        p.long = long.unwrap_or(p.long);
+        cfg.pomodoro = p.clamped();
+    }
+    st.save();
+    crate::broadcast_settings(&app);
+    Ok(())
+}
+
+/// A nudge's switch and interval.
+#[tauri::command]
+pub fn set_nudge(app: AppHandle, kind: Kind, on: Option<bool>, every: Option<u32>) -> Result<(), String> {
+    let st = state(&app);
+    st.cfg.lock().unwrap().nudges.set(kind, on, every);
+    st.save();
+    crate::broadcast_settings(&app);
+    Ok(())
 }
 
 #[tauri::command]
