@@ -145,6 +145,12 @@ struct Settings {
     stay: bool,
     wander: String,
     home: Option<(i32, i32)>,
+    /// "all" or "one" (see config.rs).
+    screens: String,
+    /// macOS: no Dock icon (see config.rs).
+    hide_dock: bool,
+    /// The app runs on macOS: the page shows the Dock switch there only.
+    mac: bool,
     circle: Vec<String>,
     circle_smart: bool,
     circle_uses: std::collections::BTreeMap<String, u32>,
@@ -178,6 +184,9 @@ fn settings_of(app: &AppHandle) -> Settings {
         stay: cfg.stay,
         wander: if matches!(cfg.wander.as_str(), "never" | "often") { cfg.wander.clone() } else { "sometimes".into() },
         home: cfg.home,
+        screens: if cfg.screens == "one" { "one".into() } else { "all".into() },
+        hide_dock: cfg.hide_dock,
+        mac: cfg!(target_os = "macos"),
         circle: cfg.circle.iter().filter(|id| config::CIRCLE_ACTIONS.contains(&id.as_str())).take(6).cloned().collect(),
         circle_smart: cfg.circle_smart,
         circle_uses: cfg.circle_uses.clone(),
@@ -419,6 +428,49 @@ fn set_wander(app: AppHandle, level: String) -> Result<(), String> {
     Ok(())
 }
 
+/// More than one screen: walks go across all of them ("all") or stay on this one ("one").
+#[tauri::command]
+fn set_screens(app: AppHandle, mode: String) -> Result<(), String> {
+    if !matches!(mode.as_str(), "all" | "one") {
+        return Err("Pick all or one.".into());
+    }
+    let st = state(&app);
+    st.cfg.lock().unwrap().screens = mode;
+    st.save();
+    broadcast_settings(&app);
+    Ok(())
+}
+
+/// macOS: hide the Dock icon (and the Cmd-Tab entry), or show it. Takes effect at once.
+/// Elsewhere it is only saved.
+#[tauri::command]
+fn set_hide_dock(app: AppHandle, on: bool) {
+    let st = state(&app);
+    st.cfg.lock().unwrap().hide_dock = on;
+    st.save();
+    apply_dock(&app, on);
+    broadcast_settings(&app);
+}
+
+/// macOS: Accessory (menu bar only) or Regular (Dock icon and Cmd-Tab). Nothing elsewhere.
+fn apply_dock(app: &AppHandle, hide: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        let policy = if hide { tauri::ActivationPolicy::Accessory } else { tauri::ActivationPolicy::Regular };
+        let _ = app.set_activation_policy(policy);
+        // Back in the Dock: keep the mascot where it was (the switch may hide windows for a moment).
+        if !hide && !state(app).hidden.load(Ordering::SeqCst) && access::unlocked(app) {
+            if let Some(win) = pet(app) {
+                let _ = win.show();
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, hide);
+    }
+}
+
 /// The user put the mascot here (the corner of its box, physical pixels).
 #[tauri::command]
 fn set_home(app: AppHandle, x: i32, y: i32) {
@@ -640,6 +692,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         ],
     )?;
 
+    // macOS: with the Dock icon hidden, this menu is the only way in, so it also has what the Dock
+    // and the app menu would: Settings. (Hide for an hour, Change mascot and Quit are above.)
+    #[cfg(target_os = "macos")]
+    {
+        let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
+        // After the account lines and their separator, before Change mascot.
+        menu.insert(&settings, 3)?;
+    }
+
     let mut builder = TrayIconBuilder::with_id("hatchling")
         .tooltip("Hatchling Desktop")
         .menu(&menu)
@@ -678,7 +739,7 @@ fn on_menu(app: &AppHandle, id: &str) {
             });
             access::show_gate(app);
         }
-        "change" => open_settings(app),
+        "change" | "settings" => open_settings(app),
         "watch" => {
             let mut on = false;
             st.with_tray(|t| on = t.watch.is_checked().unwrap_or(false));
@@ -1040,6 +1101,8 @@ pub fn run() {
             workbench::bench_signature_forget,
             workbench::bench_open_file,
             set_wander,
+            set_screens,
+            set_hide_dock,
             set_home,
             user_idle_seconds,
             get_watch_status,
@@ -1079,11 +1142,15 @@ pub fn run() {
             planner::set_planner
         ]))
         .setup(|app| {
-            #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-
             let path = app.path().app_config_dir()?.join("config.json");
             let cfg = Config::load(&path);
+            // Menu bar mode: no Dock icon unless the user turned it back on in Settings.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(if cfg.hide_dock {
+                tauri::ActivationPolicy::Accessory
+            } else {
+                tauri::ActivationPolicy::Regular
+            });
             let _ = cfg.save(&path);
             let token = Arc::new(Mutex::new(cfg.hook_token.clone()));
             let watch_shared = Arc::new(watch::Shared::default());
@@ -1180,10 +1247,17 @@ pub fn run() {
         })
         .build(context)
         .expect("error while running Hatchling Desktop")
-        .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
-                feeding::on_exit(app);
+        .run(|app, event| match event {
+            tauri::RunEvent::Exit => feeding::on_exit(app),
+            // macOS, with the Dock icon shown: a click on it brings the mascot and Settings.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => {
+                show_pet(app);
+                if access::unlocked(app) {
+                    open_settings(app);
+                }
             }
+            _ => {}
         });
 }
 

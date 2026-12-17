@@ -129,6 +129,25 @@
           </div>
           <p class="note tight">A stroll is a few steps out and back home. It only happens when you have been away from the keyboard and mouse for a minute, and never near your cursor.</p>
         </div>
+
+        <div class="field">
+          <span class="label" id="screens-label">More than one screen</span>
+          <div class="seg" role="radiogroup" aria-labelledby="screens-label">
+            <button type="button" class="seg-item" data-screens="all" role="radio" aria-checked="true">Walk across all screens</button>
+            <button type="button" class="seg-item" data-screens="one" role="radio" aria-checked="false">Stay on this screen</button>
+          </div>
+          <p class="note tight">Your mascot never stops between screens or under the taskbar. If a screen is unplugged, it comes back to one you can see.</p>
+        </div>
+
+        <div class="switch-row" id="dock-row" hidden>
+          <div class="switch-copy">
+            <span class="switch-label" id="dock-label">Hide the Dock icon</span>
+            <span class="switch-hint" id="dock-hint">Hatchling lives in the menu bar only. Its menu bar icon has Settings, Hide for an hour, Change mascot and Quit.</span>
+          </div>
+          <button type="button" class="switch" id="dock-toggle" role="switch" aria-checked="true" aria-labelledby="dock-label" aria-describedby="dock-hint">
+            <span class="knob" aria-hidden="true"></span>
+          </button>
+        </div>
       </section>
 
       <section class="card" id="reminders-card" aria-labelledby="reminders-title">

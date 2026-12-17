@@ -38,6 +38,11 @@ pub struct Config {
     pub wander: String,
     /// Where the user put the mascot (physical pixels). Strolls and trips end here.
     pub home: Option<(i32, i32)>,
+    /// More than one screen: "all" (walks go from one screen to the next) or "one" (walks stay
+    /// on the screen the mascot is on). Drags go anywhere either way.
+    pub screens: String,
+    /// macOS: no Dock icon and no Cmd-Tab entry; the menu bar icon is the way in. Ignored elsewhere.
+    pub hide_dock: bool,
     /// The actions circle: the actions pinned around the mascot, in order (six at most).
     pub circle: Vec<String>,
     /// Put the most used pinned actions first.
@@ -93,6 +98,8 @@ impl Default for Config {
             stay: false,
             wander: "sometimes".into(),
             home: None,
+            screens: "all".into(),
+            hide_dock: true,
             circle: DEFAULT_CIRCLE.iter().map(|s| s.to_string()).collect(),
             circle_smart: false,
             circle_uses: Default::default(),
@@ -167,6 +174,17 @@ pub fn is_mascot_id(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_settings_walk_across_screens_and_hide_the_dock() {
+        // A config.json from before these settings existed.
+        let cfg: Config = serde_json::from_str(r#"{"sound":true,"stay":false,"wander":"often"}"#).unwrap();
+        assert_eq!(cfg.screens, "all");
+        assert!(cfg.hide_dock, "macOS keeps the menu bar mode it always had");
+        let cfg: Config = serde_json::from_str(r#"{"screens":"one","hideDock":false}"#).unwrap();
+        assert_eq!(cfg.screens, "one");
+        assert!(!cfg.hide_dock);
+    }
 
     #[test]
     fn token_is_64_hex() {
