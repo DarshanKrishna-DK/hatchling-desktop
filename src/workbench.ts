@@ -10,18 +10,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { digitOf } from "./keys";
+import { digitOf, IS_MAC } from "./keys";
 import { sfx } from "./sfx/sfx";
 
 type Tool = "sign" | "frame" | "photo";
 type Child = Node | string | null | undefined | false;
 type Props = Record<string, unknown>;
 
+// Signing draws the PDF's pages, which only Windows does for now (`native::can_render_pdf`).
 const TOOLS: { id: Tool; label: string }[] = [
-  { id: "sign", label: "Sign a PDF" },
-  { id: "frame", label: "Frame a screenshot" },
-  { id: "photo", label: "Edit a photo" },
-];
+  { id: "sign" as Tool, label: "Sign a PDF" },
+  { id: "frame" as Tool, label: "Frame a screenshot" },
+  { id: "photo" as Tool, label: "Edit a photo" },
+].filter((t) => !(IS_MAC && t.id === "sign"));
 const PICTURE = /\.(png|jpe?g|webp|bmp|gif|tiff?|avif)$/i;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -819,9 +820,11 @@ interface Start {
 
 /** Open a file dropped on the window with the tool that fits it. */
 function take(path: string) {
-  if (/\.pdf$/i.test(path)) show("sign", path);
+  const canSign = TOOLS.some((t) => t.id === "sign");
+  if (/\.pdf$/i.test(path) && canSign) show("sign", path);
+  else if (/\.pdf$/i.test(path)) tell("Signing a PDF works on Windows for now. I can frame a picture or edit a photo.", "bad");
   else if (PICTURE.test(path)) show(tool === "photo" ? "photo" : "frame", path);
-  else tell("I can open a PDF to sign, or a picture to frame or edit.", "bad");
+  else tell(canSign ? "I can open a PDF to sign, or a picture to frame or edit." : "I can open a picture to frame or edit.", "bad");
 }
 
 window.addEventListener("keydown", (e) => {

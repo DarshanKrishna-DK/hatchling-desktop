@@ -145,7 +145,7 @@ export interface CircleState {
   music: boolean;
 }
 
-/** A Mac: no colour pick there yet (see `native::can_pick_colour`). */
+/** A Mac: no colour pick and no PDF signing there yet (see `native::can_pick_colour`). */
 const MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
 const WANDER_NAMES = { never: "Never", sometimes: "Now and then", often: "Often" } as const;
 
@@ -774,7 +774,7 @@ export function initFeed(host: FeedHost) {
       remind: { label: "Remind me", hint: "I remind you at the time you pick", icon: "bell", run: () => host.open("remind") },
       focus: focusItem(reopen),
       summary: { label: "Today", hint: "What we did today", icon: "sun", run: () => host.open("summary") },
-      workbench: { label: "Workbench", hint: "Sign a PDF, frame a screenshot, edit a photo", icon: "bench", run: () => void openBench("frame") },
+      workbench: { label: "Workbench", hint: MAC ? "Frame a screenshot, edit a photo" : "Sign a PDF, frame a screenshot, edit a photo", icon: "bench", run: () => void openBench("frame") },
       clipboard: { label: "Clipboard", hint: "Tidy the text you copied", icon: "clipboard", run: () => host.act("clipboard") },
       screenshot: { label: "Screenshot", hint: "Pick an area of the screen", icon: "camera", run: act("screenshot") },
       wave: { label: "Wave", hint: "Say hello", icon: "wave", run: act("wave") },

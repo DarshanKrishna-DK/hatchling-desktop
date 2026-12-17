@@ -243,6 +243,11 @@ for (const id of ["moves", "reactions"]) {
 
 const watchToggle = $<HTMLButtonElement>("watch-toggle");
 const isMac = /Mac/i.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent);
+// On a Mac there is no taskbar: the Dock and the menu bar are what the mascot keeps clear of.
+if (isMac) {
+  const note = document.getElementById("screens-note");
+  if (note) note.textContent = "Your mascot never stops between screens or under the Dock or the menu bar. If a screen is unplugged, it comes back to one you can see.";
+}
 let watchStatus: WatchStatus | null = null;
 
 function renderWatch() {
