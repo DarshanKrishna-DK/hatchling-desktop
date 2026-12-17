@@ -69,6 +69,9 @@ pub struct Config {
     /// The last mascot the website asked for ("Use on Desktop"). Switched to once; after that
     /// the user's own pick in the app wins until the website asks for another.
     pub desktop_mascot_applied: Option<String>,
+    /// Calendar peek: how many minutes before a meeting the mascot waves (1, 5, 10 or 15). The
+    /// calendar addresses are not here: they are secrets and live in the system keychain.
+    pub calendar_lead: u32,
 }
 
 /// Control (Ctrl) + Alt (Option) + H, the same keys on Windows and macOS.
@@ -109,6 +112,7 @@ impl Default for Config {
             summary_on: true,
             summary_at: "18:00".into(),
             desktop_mascot_applied: None,
+            calendar_lead: crate::calendar::DEFAULT_LEAD,
         }
     }
 }
@@ -129,6 +133,9 @@ impl Config {
         }
         if crate::clock::parse_time(&cfg.summary_at).is_none() {
             cfg.summary_at = "18:00".into();
+        }
+        if !crate::calendar::lead_ok(cfg.calendar_lead) {
+            cfg.calendar_lead = crate::calendar::DEFAULT_LEAD;
         }
         cfg
     }

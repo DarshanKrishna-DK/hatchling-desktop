@@ -65,6 +65,9 @@ time = { version = "0.3", features = ["local-offset"] }
 tauri-plugin-dialog = "2"
 # Reminders: a system notification as a backup when the mascot is hidden.
 tauri-plugin-notification = "2"
+# Calendar peek: the time zone database (bundled, as Windows has none) for the zone names in a
+# calendar feed. MIT or Unlicense.
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 # Feed me, every common format: spreadsheets (calamine, MIT), XML (quick-xml, MIT), TAR and
 # GZ (tar, flate2: MIT OR Apache-2.0), YAML (serde_yaml_ng, MIT) and 7z (sevenz-rust2, Apache-2.0).
 calamine = "0.40"

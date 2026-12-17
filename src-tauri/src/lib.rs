@@ -2,6 +2,7 @@
 //! lives at the edge of the screen, with a tray (menu bar) icon for everything else.
 
 mod access;
+mod calendar;
 mod clock;
 mod config;
 mod daily;
@@ -12,6 +13,7 @@ mod feeding;
 mod focus;
 mod hit;
 mod hook;
+mod ical;
 mod workbench;
 mod idle;
 mod clip;
@@ -166,6 +168,8 @@ struct Settings {
     /// The daily summary comes up by itself at `summary_at` ("18:00").
     summary_on: bool,
     summary_at: String,
+    /// Calendar peek: minutes before a meeting (1, 5, 10 or 15).
+    calendar_lead: u32,
 }
 
 fn settings_of(app: &AppHandle) -> Settings {
@@ -195,6 +199,7 @@ fn settings_of(app: &AppHandle) -> Settings {
         focus_ring: cfg.focus_ring,
         summary_on: cfg.summary_on,
         summary_at: cfg.summary_at.clone(),
+        calendar_lead: cfg.calendar_lead,
     }
 }
 
@@ -1076,7 +1081,15 @@ pub fn run() {
             planner::focus_do,
             planner::summary_today,
             planner::daily_music,
-            planner::set_planner
+            planner::set_planner,
+            calendar::calendar_state,
+            calendar::calendar_add,
+            calendar::calendar_remove,
+            calendar::calendar_test,
+            calendar::calendar_set_lead,
+            calendar::calendar_seen,
+            calendar::calendar_pending,
+            calendar::calendar_join
         ]))
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -1118,6 +1131,7 @@ pub fn run() {
             }
             lofi::setup(&handle);
             planner::setup(&handle);
+            calendar::setup(&handle);
             shot::setup(&handle);
             smtc::setup(&handle);
             notice::spawn(&handle);
@@ -1125,6 +1139,7 @@ pub fn run() {
             hit::spawn(&handle);
             access::spawn(&handle);
             planner::spawn(&handle);
+            calendar::spawn(&handle);
             start_hook(&handle);
             spawn_presence(&handle);
             spawn_cursor(&handle);
