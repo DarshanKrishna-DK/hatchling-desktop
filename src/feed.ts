@@ -1271,6 +1271,12 @@ export function initFeed(host: FeedHost) {
     phase = "ring";
     items = list;
     onBack = back;
+    // A list that comes in place of another (More, Back, Wander, a question) blooms somewhere
+    // else: the list above the mascot, not the buttons around it. Until it has bloomed, the
+    // whole stage shows and takes the mouse again, as when the circle first opens and as cards
+    // do. Kept on the rectangles of the list before, the window cut away what lay outside them
+    // and let a press there through to the app behind: More, then Wave at once, missed.
+    if (stageMode !== "full") void setStage("full");
     place();
     const ring = h("div", "feed-ring");
     if (top === "Switch mascot") ring.dataset.page = "switch";
