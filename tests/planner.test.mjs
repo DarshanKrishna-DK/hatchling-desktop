@@ -223,3 +223,23 @@ test("during focus the music keeps the focused face and does not sing over it", 
   assert.match(m, /const rest = this\.host\.restFace\?\.\(\) \?\? "neutral";/);
   assert.match(m, /this\.notes\.length && rest === "neutral"\)/);
 });
+
+test("the end of a focus session or a break is handled once, however often it is heard", async () => {
+  const { endKey } = await import("../src/planner/model.ts");
+  const end = { event: "focus", secs: 60, minutes: 1, how: "done" };
+  const a = { timer: {}, end, now: 1_700_000_000_000 };
+  // The same message heard twice has the same key; a later end has another.
+  assert.equal(endKey(a), endKey({ ...a }));
+  assert.notEqual(endKey(a), endKey({ ...a, now: a.now + 1 }));
+  assert.notEqual(endKey(a), endKey({ ...a, end: { event: "break", how: "done" } }));
+  assert.equal(endKey({ timer: {}, end: null, now: 1 }), null);
+  assert.equal(endKey({ timer: {}, now: 1 }), null);
+  // The page skips a repeat before it queues a card or starts a break.
+  const page = readFileSync(new URL("../src/planner/pet-planner.ts", import.meta.url), "utf8");
+  assert.match(page, /const end = k !== null && k === lastEnd \? null : p\.end;/);
+  // The app sends focus changes to the mascot's window only: a page's listen hears an event
+  // sent to any window, so a second copy for Settings reached the mascot as well.
+  const rs = readFileSync(new URL("../src-tauri/src/planner.rs", import.meta.url), "utf8");
+  assert.equal((rs.match(/"pet:focus"/g) ?? []).length, 1);
+  assert.match(rs, /emit_to\(PET, "pet:focus"/);
+});

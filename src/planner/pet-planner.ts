@@ -9,7 +9,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { CardKind } from "../feed";
 import type { SfxName } from "../sfx/sfx";
 import { alertCard, breakDoneCard, focusDoneCard, remindCard, summaryCard } from "./cards";
-import { BREAK_MINUTES, doneFraction, leftLabel, type Firing, type FocusEnd, type FocusTimer, type ReminderView, type Summary } from "./model";
+import { BREAK_MINUTES, doneFraction, endKey, leftLabel, type Firing, type FocusEnd, type FocusTimer, type ReminderView, type Summary } from "./model";
 
 interface Present {
   kind: CardKind;
@@ -196,6 +196,7 @@ export function initPlanner(host: PlannerHost) {
   // ---------- Focus ----------
 
   let lastMinutes = 25;
+  let lastEnd: string | null = null;
 
   function onFocus(p: { timer: FocusTimer; end?: FocusEnd | null; now: number }) {
     const was = timer.phase;
@@ -204,7 +205,10 @@ export function initPlanner(host: PlannerHost) {
     if (timer.phase === "focus") lastMinutes = Math.max(1, Math.round(timer.totalMs / 60_000));
     host.setFocusing(timer.phase === "focus");
     if (timer.phase === "focus" && was !== "focus" && !host.busy()) host.sound("bloom", 0.15);
-    const end = p.end;
+    // An end is handled once, however often it is heard.
+    const k = endKey(p);
+    const end = k !== null && k === lastEnd ? null : p.end;
+    if (k !== null) lastEnd = k;
     if (end?.event === "focus") {
       if (end.how === "done") enqueue({ kind: "focus", end });
       // Skip means "end it now and take the break".

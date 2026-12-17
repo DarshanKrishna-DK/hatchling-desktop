@@ -203,11 +203,13 @@ fn fire(app: &AppHandle, f: Firing) {
     }
 }
 
+/// Only to the mascot's window. A page's `listen` hears an event sent to any window, so a copy
+/// for Settings (which never used it) reached the mascot twice, and the Focus done card came
+/// back once after "Not now".
 fn focus_changed(app: &AppHandle, end: Option<&End>) {
     let t = planner(app).timer.lock().unwrap().clone();
     let payload = json!({ "timer": t, "end": end, "now": now_ms() });
     let _ = app.emit_to(PET, "pet:focus", &payload);
-    let _ = app.emit_to(SETTINGS, "pet:focus", &payload);
 }
 
 fn focus_ended(app: &AppHandle, end: End) {

@@ -46,6 +46,14 @@ export type FocusEnd =
   | { event: "focus"; secs: number; minutes: number; how: "done" | "skipped" | "stopped" }
   | { event: "break"; how: "done" | "skipped" | "stopped" };
 
+/**
+ * The same end of a session or a break, heard twice (an event can reach a page more than once):
+ * a key for it, or null when nothing ended. Sent once, an end carries the time it was sent.
+ */
+export function endKey(p: { end?: FocusEnd | null; now: number }): string | null {
+  return p.end ? `${p.end.event}:${p.end.how}:${p.now}` : null;
+}
+
 export interface Summary {
   date: string;
   focusMinutes: number;
