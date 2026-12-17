@@ -31,7 +31,8 @@ import "./styles/feed.css";
 import "./styles/planner.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { currentMonitor, cursorPosition, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
+import { availableMonitors, currentMonitor, cursorPosition, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
+import { fits, layoutKey, nearestFit, toAreas, walkTarget, type Area, type ScreenMode } from "./screens";
 import { initFeed } from "./feed";
 import { createHitMask } from "./hit";
 import { GUNDU_JSON } from "./gundu";
@@ -459,6 +460,8 @@ async function walkTo(targetX: number, opts: { targetY?: number; endFacing?: num
 /** Stay here: no walking at all. */
 let stay = false;
 let wander: Settings["wander"] = "sometimes";
+/** Walk across all screens, or stay on the one it is on (see screens.ts). */
+let screens: ScreenMode = "all";
 /**
  * Where the user put the mascot (corner of its box, physical pixels). Every stroll and trip ends here.
  * It changes in two ways only: the user drags the mascot and lets go (`pet:dropped`, see hit.rs),
@@ -507,18 +510,77 @@ async function walk(asked = false) {
   if (!homeSpot) setHome(pos);
   const home = homeSpot!;
   if (Math.hypot(pos.x - home.x, pos.y - home.y) > 12 * f) return void goHome(asked);
-  const minX = mon.workArea.position.x;
-  const maxX = mon.workArea.position.x + mon.workArea.size.width - size.width;
-  let dir = Math.random() < 0.5 ? -1 : 1;
+  // Out along the edge, onto the next screen if it is beside this one (and that is allowed).
+  const areas = await screenAreas();
   const dist = rand(60, 150) * f;
-  if (pos.x + dir * dist < minX || pos.x + dir * dist > maxX) dir = -dir;
-  const target = Math.round(Math.min(maxX, Math.max(minX, pos.x + dir * dist)));
-  if (Math.abs(target - pos.x) < 30 * f) return;
-  if (!asked && !(await clearOfUser(Math.min(pos.x, target), Math.max(pos.x, target) + size.width, pos.y, pos.y + size.height, f))) return;
+  const ends = [-1, 1].map((d) => walkTarget(areas, pos, size, BOX, Math.round(pos.x + d * dist), screens));
+  let dir = Math.random() < 0.5 ? 0 : 1;
+  const far = (i: number) => Math.abs((ends[i]?.x ?? pos.x) - pos.x);
+  if (far(dir) < 30 * f) dir = 1 - dir;
+  const end = ends[dir];
+  if (!end || far(dir) < 30 * f) return;
+  const target = end.x;
+  if (!asked && !(await clearOfUser(Math.min(pos.x, target), Math.max(pos.x, target) + size.width, Math.min(pos.y, end.y), Math.max(pos.y, end.y) + size.height, f))) return;
   if ((stay && !asked) || !free()) return;
-  if (!(await walkTo(target, { whoosh: true }))) return; // picked up or fed on the way
+  if (!(await walkTo(target, { targetY: end.y, whoosh: true }))) return; // picked up or fed on the way
   await wait(rand(900, 2200));
   await goHome(asked);
+}
+
+// ---------- More than one screen ----------
+
+/** Tauri has no event for screens plugged in, unplugged or moved, so this looks every few seconds. */
+const SCREEN_CHECK_MS = 3000;
+const MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
+let lastLayout = "";
+
+/** The work areas of every screen, in the space the window is placed in (see screens.ts). */
+async function screenAreas(): Promise<Area[]> {
+  const mons = await availableMonitors().catch(() => []);
+  return toAreas(mons, MAC, dpr());
+}
+
+/** Move the box to `to` over a moment, eased. Reduced motion: at once. */
+async function glideTo(to: { x: number; y: number }, ms = 320) {
+  const from = await boxPos();
+  if (reduced || Math.hypot(to.x - from.x, to.y - from.y) < 2) return void (await setBoxPos(to.x, to.y).catch(() => {}));
+  const t0 = performance.now();
+  await new Promise<void>((resolve) => {
+    const step = () => {
+      const t = Math.min(1, (performance.now() - t0) / ms);
+      const k = easeOutCubic(t);
+      void setBoxPos(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k).catch(() => {});
+      if (t < 1 && !dragging) requestAnimationFrame(step);
+      else resolve();
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+/**
+ * A screen was unplugged or the layout changed, and the mascot (or its home) is now off every
+ * screen, in a gap or under a taskbar: it walks back if it can, else it glides back.
+ */
+async function keepOnScreen() {
+  if (dragging || walking || hidden) return;
+  const areas = await screenAreas();
+  if (!areas.length) return;
+  const key = layoutKey(areas);
+  const changed = key !== lastLayout;
+  lastLayout = key;
+  if (homeSpot && changed && !fits(areas, homeSpot, BOX)) {
+    const h = nearestFit(areas, homeSpot, BOX);
+    if (h) setHome({ x: h.x, y: h.y });
+  }
+  if (feeding || dragging || walking) return;
+  const pos = await boxPos();
+  if (fits(areas, pos, BOX)) return;
+  const spot = nearestFit(areas, pos, BOX);
+  if (!spot || dragging || walking) return;
+  // Still partly on a screen and awake: walk there. Gone from view: glide in.
+  const seen = areas.some((a) => pos.x + boxSize().width > a.x && pos.x < a.x + a.width && pos.y + boxSize().height > a.y && pos.y < a.y + a.height);
+  if (seen && mayWalk() && free() && Math.abs(spot.y - pos.y) < 4 && Math.abs(spot.x - pos.x) > 12) await walkTo(spot.x, { targetY: spot.y });
+  else await glideTo(spot);
 }
 
 // ---------- Watch with me ----------
@@ -963,9 +1025,26 @@ function onDropped(p: { x: number; y: number }) {
   dragging = false;
   boxAt = null;
   if (feeding) return;
-  // Dropped somewhere new while watching: that is the new seat. Else it is home from now on.
-  if (watchPhase === "watching" && seat) seat = { x: p.x, y: p.y };
-  else if (watchPhase === "off") setHome(p);
+  void settleDrop(p).then((fit) => {
+    p = fit;
+    // Dropped somewhere new while watching: that is the new seat. Else it is home from now on.
+    if (watchPhase === "watching" && seat) seat = { x: p.x, y: p.y };
+    else if (watchPhase === "off") setHome(p);
+  });
+}
+
+/**
+ * Dropped in a gap between screens, off an edge or over the taskbar: glide to the nearest place
+ * where it stands wholly on one screen. Resolves to where it ends.
+ */
+async function settleDrop(dropped: { x: number; y: number }) {
+  const areas = await screenAreas();
+  if (!areas.length || fits(areas, dropped, BOX)) return dropped;
+  const spot = nearestFit(areas, dropped, BOX);
+  if (!spot) return dropped;
+  const p = { x: spot.x, y: spot.y };
+  await glideTo(p);
+  return p;
 }
 
 window.addEventListener("pointerup", () => {
@@ -1166,6 +1245,7 @@ function applySettings(s: Settings, first = false) {
   calm = s.calm;
   stay = s.stay;
   wander = s.wander;
+  screens = s.screens === "one" ? "one" : "all";
   if (s.home) homeSpot = { x: s.home[0], y: s.home[1] };
   if (stayOn) {
     // Stay here means here: where it stands now is home. Not while its circle or a file is
@@ -1408,6 +1488,9 @@ async function main() {
   await win.onMoved(() => {
     boxAt = null;
   });
+  // Screens come and go: bring the mascot back if it is left off them.
+  window.setInterval(() => void keepOnScreen(), SCREEN_CHECK_MS);
+  void keepOnScreen();
   // The very first start: where it stands is home.
   if (!homeSpot) void boxPos().then(setHome);
   await feed.listen();
