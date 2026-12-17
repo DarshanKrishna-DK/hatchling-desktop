@@ -1,13 +1,28 @@
-# Builds Hatchling Desktop for macOS (universal: Apple silicon + Intel, ad-hoc signed) and
-# Windows (NSIS + MSI, unsigned) when a version tag is pushed, and attaches everything to a
-# DRAFT GitHub Release. Review the draft, then publish it: the in-app updater reads
+# Builds Hatchling Desktop for macOS (universal: Apple silicon + Intel) and Windows (NSIS + MSI,
+# unsigned) when a version tag is pushed, and attaches everything to a DRAFT GitHub Release.
+# Review the draft, then publish it: the in-app updater reads
 # releases/latest/download/latest.json, which only resolves once the release is published.
 #
 # Required repository secrets (Settings > Secrets and variables > Actions):
 #   TAURI_SIGNING_PRIVATE_KEY           contents of .secrets/updater.key (minisign, for the updater)
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  contents of .secrets/updater.key.password
-# No Apple or Windows signing secrets are used. macOS ad-hoc signing comes from
-# bundle.macOS.signingIdentity = "-" in src-tauri/tauri.conf.json.
+#
+# macOS has two modes, picked by whether APPLE_CERTIFICATE is set:
+#   Not set: ad-hoc signed (bundle.macOS.signingIdentity = "-" in src-tauri/tauri.conf.json).
+#            Gatekeeper warns on first launch; users click Open Anyway.
+#   Set:     signed with a Developer ID Application certificate, notarized and stapled, so
+#            Gatekeeper opens it without a warning. Needs these secrets too:
+#     APPLE_CERTIFICATE           base64 of the exported Developer ID Application .p12
+#     APPLE_CERTIFICATE_PASSWORD  the password chosen when exporting the .p12
+#     and ONE way to notarize, either an App Store Connect API key (preferred):
+#       APPLE_API_KEY             the key ID (for example ABCD123456)
+#       APPLE_API_ISSUER          the issuer ID (a UUID)
+#       APPLE_API_KEY_P8          the full text of AuthKey_<key id>.p8
+#     or an Apple ID:
+#       APPLE_ID                  the Apple Account email
+#       APPLE_PASSWORD            an app-specific password from account.apple.com
+#       APPLE_TEAM_ID             the 10-character team ID
+# See docs/distribution.md, "Turning on notarization".
 #
 # Release:  bump "version" in src-tauri/tauri.conf.json, package.json and Cargo.toml, commit,
 #           then: git tag v0.1.0 && git push origin v0.1.0
@@ -63,7 +78,93 @@ jobs:
         working-directory: src-tauri
         run: cargo test
 
+      # Only when the APPLE_CERTIFICATE secret is set. Everything is exported through GITHUB_ENV
+      # so that, without it, no APPLE_* variable exists at all: the Tauri bundler treats an
+      # empty APPLE_CERTIFICATE or APPLE_SIGNING_IDENTITY as set, which would break ad-hoc mode.
+      - name: Prepare Developer ID signing and notarization
+        id: apple
+        if: matrix.platform == 'macos-latest'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "No APPLE_CERTIFICATE secret: building ad-hoc signed, not notarized."
+            echo "mode=adhoc" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$APPLE_CERTIFICATE_PASSWORD" ]; then
+            echo "::error::APPLE_CERTIFICATE is set but APPLE_CERTIFICATE_PASSWORD is empty."
+            exit 1
+          fi
+
+          # Import the certificate into a temporary keychain to read its exact identity name.
+          KEYCHAIN="$RUNNER_TEMP/hatchling-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 24)"
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security -T /usr/bin/productbuild
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/certificate.p12"
+
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -o '"Developer ID Application: [^"]*"' | head -n 1 | tr -d '"')"
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::APPLE_CERTIFICATE does not contain a valid Developer ID Application identity."
+            security find-identity -v -p codesigning "$KEYCHAIN"
+            exit 1
+          fi
+          echo "Signing as: $IDENTITY"
+
+          {
+            echo "APPLE_SIGNING_IDENTITY=$IDENTITY"
+            echo "APPLE_CERTIFICATE<<HATCHLING_EOF_CERT"
+            echo "$APPLE_CERTIFICATE"
+            echo "HATCHLING_EOF_CERT"
+            echo "APPLE_CERTIFICATE_PASSWORD<<HATCHLING_EOF_PW"
+            echo "$APPLE_CERTIFICATE_PASSWORD"
+            echo "HATCHLING_EOF_PW"
+          } >> "$GITHUB_ENV"
+
+          # Notarization credentials: an App Store Connect API key first, an Apple ID second.
+          if [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_ISSUER" ] && [ -n "$APPLE_API_KEY_P8" ]; then
+            mkdir -p "$RUNNER_TEMP/private_keys"
+            KEY_PATH="$RUNNER_TEMP/private_keys/AuthKey_${APPLE_API_KEY}.p8"
+            printf '%s\n' "$APPLE_API_KEY_P8" > "$KEY_PATH"
+            chmod 600 "$KEY_PATH"
+            {
+              echo "APPLE_API_KEY=$APPLE_API_KEY"
+              echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
+              echo "APPLE_API_KEY_PATH=$KEY_PATH"
+            } >> "$GITHUB_ENV"
+            echo "Notarizing with an App Store Connect API key."
+          elif [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            {
+              echo "APPLE_ID=$APPLE_ID"
+              echo "APPLE_PASSWORD<<HATCHLING_EOF_APW"
+              echo "$APPLE_PASSWORD"
+              echo "HATCHLING_EOF_APW"
+              echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+            } >> "$GITHUB_ENV"
+            echo "Notarizing with an Apple ID."
+          else
+            echo "::error::APPLE_CERTIFICATE is set but no notarization credentials are. Set APPLE_API_KEY, APPLE_API_ISSUER and APPLE_API_KEY_P8, or APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID. A signed but not notarized app still shows the Gatekeeper warning."
+            exit 1
+          fi
+          echo "mode=signed" >> "$GITHUB_OUTPUT"
+
       - name: Build and attach to a draft release
+        id: tauri
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -75,10 +176,8 @@ jobs:
           releaseBody: |
             Your Hatchling mascot, living at the edge of your screen.
 
-            These builds are not signed with a paid Apple or Microsoft certificate, so your computer will warn you the first time.
-
-            macOS: open the .dmg, drag Hatchling Desktop to Applications and open it once. Then go to System Settings > Privacy & Security and click Open Anyway.
-            Windows: run the -setup.exe. If you see "Windows protected your PC", click More info, then Run anyway.
+            ${{ secrets.APPLE_CERTIFICATE != '' && 'macOS: signed with an Apple Developer ID and notarized by Apple. Open the .dmg, drag Hatchling Desktop to Applications and open it.' || 'macOS: this build is not notarized by Apple yet, so macOS warns you the first time. Open the .dmg, drag Hatchling Desktop to Applications and open it once. Then go to System Settings > Privacy & Security and click Open Anyway. Or install from Terminal: curl -fsSL https://get-hatchling.com/install-mac.sh | bash' }}
+            Windows: this build is not signed with a paid Microsoft certificate yet. Run the -setup.exe. If you see "Windows protected your PC", click More info, then Run anyway.
 
             Full steps: https://github.com/${{ github.repository }}#install
           releaseDraft: true
@@ -86,10 +185,58 @@ jobs:
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
 
-      - name: Check the macOS app is ad-hoc signed
-        if: matrix.platform == 'macos-latest'
+      # Tauri notarizes and staples the .app, but only signs the .dmg around it. Notarize and
+      # staple the .dmg too, then replace the copy tauri-action uploaded. latest.json points at
+      # the .app.tar.gz, so the updater is not affected.
+      - name: Notarize and staple the macOS .dmg
+        if: matrix.platform == 'macos-latest' && steps.apple.outputs.mode == 'signed'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.tauri.outputs.appVersion) }}
         run: |
+          set -euo pipefail
+          DMG="$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -n 1)"
+          if xcrun stapler validate "$DMG" > /dev/null 2>&1; then
+            echo "The .dmg is already stapled."
+            exit 0
+          fi
+          if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+            AUTH=(--key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER")
+          else
+            AUTH=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          fi
+          xcrun notarytool submit "$DMG" "${AUTH[@]}" --wait --timeout 30m
+          xcrun stapler staple "$DMG"
+          # GitHub stores spaces in asset names as dots; upload under that name so --clobber
+          # replaces the .dmg tauri-action uploaded instead of failing on a duplicate.
+          NAME="$(basename "$DMG" | tr ' ' '.')"
+          cp "$DMG" "$RUNNER_TEMP/$NAME"
+          gh release upload "$TAG" "$RUNNER_TEMP/$NAME" --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Check the macOS signature
+        if: matrix.platform == 'macos-latest'
+        env:
+          MODE: ${{ steps.apple.outputs.mode }}
+        run: |
+          set -euo pipefail
           APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/Hatchling Desktop.app"
           codesign --verify --deep --strict --verbose=2 "$APP"
-          codesign -dv "$APP" 2>&1 | tee /dev/stderr | grep -q "Signature=adhoc"
+          codesign -dv "$APP" 2>&1 | tee "$RUNNER_TEMP/signature.txt"
           lipo -archs "$APP/Contents/MacOS/hatchling-desktop"
+          if [ "$MODE" = "signed" ]; then
+            if grep -q "Signature=adhoc" "$RUNNER_TEMP/signature.txt"; then
+              echo "::error::Expected a Developer ID signature, but the app is ad-hoc signed."
+              exit 1
+            fi
+            if ! grep -q "^Authority=Developer ID Application:" "$RUNNER_TEMP/signature.txt" || grep -q "TeamIdentifier=not set" "$RUNNER_TEMP/signature.txt"; then
+              echo "::error::The app is not signed with a Developer ID Application certificate."
+              exit 1
+            fi
+            spctl -a -vvv -t exec "$APP"
+            xcrun stapler validate "$APP"
+            DMG="$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -n 1)"
+            xcrun stapler validate "$DMG"
+            spctl -a -vvv -t open --context context:primary-signature "$DMG"
+          else
+            grep -q "Signature=adhoc" "$RUNNER_TEMP/signature.txt"
+          fi

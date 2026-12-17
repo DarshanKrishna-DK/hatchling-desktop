@@ -22,6 +22,16 @@ Download the latest version from the **Releases** page of this repository.
 
 ### macOS
 
+**Recommended: install with one line in Terminal.** Open Terminal (Applications > Utilities) and paste:
+
+```sh
+curl -fsSL https://get-hatchling.com/install-mac.sh | bash
+```
+
+It downloads the latest universal `.dmg` from the Releases page, checks it, copies **Hatchling Desktop** to Applications and opens it. Files downloaded with `curl` are not marked as downloaded from the internet, so macOS does not show the "could not verify" warning. You can read the script first at the same address.
+
+**Or download it yourself:**
+
 1. Download the file that ends in **`_universal.dmg`**.
 2. Open it and drag **Hatchling Desktop** into **Applications**.
 3. Open **Hatchling Desktop** from Applications. macOS says it cannot check the app for malware and does not open it. Click **Done**. (Do not click Move to Trash.)
@@ -39,6 +49,8 @@ xattr -dr com.apple.quarantine "/Applications/Hatchling Desktop.app"
 ```
 
 Why the warning appears on a Mac: Apple trusts apps without asking only when the maker pays for an Apple Developer account and sends each version to Apple for checking (notarization). Hatchling Desktop uses the free signature Apple allows (an "ad-hoc" signature), which Apple silicon Macs need to run any app at all, but it does not tell Apple who made it.
+
+Once Hatchling Desktop is signed with an Apple Developer ID and notarized (the release workflow already supports it, see [docs/distribution.md](docs/distribution.md#turning-on-notarization)), the warning goes away completely and the downloaded `.dmg` opens like any other Mac app. The release notes say which kind of build each version is.
 
 ### Windows
 

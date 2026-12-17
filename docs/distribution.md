@@ -79,6 +79,44 @@ Sources:
 - Workbrew, "What Homebrew 5.0.0 means for your Mac fleet": https://workbrew.com/blog/what-homebrew-5-0-0-means-for-your-mac-fleet
 - 1dot.ai, "Cask has been disabled in Homebrew? What it means" (2026, third-party counts): https://1dot.ai/blog/homebrew-cask-has-been-disabled-fix
 
+### Turning on notarization
+
+The release workflow (`.github/workflows/release.yml`) already knows how to sign with a Developer ID and notarize. It switches on by itself as soon as the `APPLE_CERTIFICATE` secret exists; until then it keeps building ad-hoc signed apps exactly as before. This is what VS Code, Discord, Raycast and every other Mac app outside the App Store do, and it is the only thing that removes the "Apple could not verify ... is free of malware" message.
+
+1. **Join the Apple Developer Program** (US $99 a year) at https://developer.apple.com/programs/enroll/ with an Apple Account that has two-factor authentication. An individual account is fine; an organization needs a D-U-N-S number. Approval can take a day or two.
+2. **Create a Developer ID Application certificate.** On a Mac, open Keychain Access > Certificate Assistant > Request a Certificate From a Certificate Authority, save the request to disk. Then at https://developer.apple.com/account/resources/certificates/add choose **Developer ID Application** (not "Apple Development" or "Mac App Distribution"), upload the request, download the certificate and double-click it to add it to your login keychain. Only the Account Holder can create Developer ID certificates.
+3. **Export it as a .p12.** In Keychain Access > My Certificates, right-click "Developer ID Application: <your name> (<team id>)", choose Export, save as `certificate.p12` and set a password.
+4. **Turn it into base64:** `base64 -i certificate.p12 | pbcopy`. The clipboard now holds the value for `APPLE_CERTIFICATE`.
+5. **Create notarization credentials.** Preferred: an App Store Connect API key. At https://appstoreconnect.apple.com/access/integrations/api create a Team key with the **Developer** role, note the Key ID and the Issuer ID, and download `AuthKey_<key id>.p8` (it can be downloaded only once). Alternative: an app-specific password for your Apple Account from https://account.apple.com (Sign-In and Security > App-Specific Passwords), plus your Team ID from https://developer.apple.com/account (Membership details).
+6. **Add the GitHub secrets** in the repository under Settings > Secrets and variables > Actions:
+
+   | Secret | Value |
+   | --- | --- |
+   | `APPLE_CERTIFICATE` | the base64 text from step 4 |
+   | `APPLE_CERTIFICATE_PASSWORD` | the .p12 password from step 3 |
+   | `APPLE_API_KEY` | the API Key ID (API key route) |
+   | `APPLE_API_ISSUER` | the Issuer ID (API key route) |
+   | `APPLE_API_KEY_P8` | the whole text of the `.p8` file, including the BEGIN and END lines (API key route) |
+   | `APPLE_ID` | your Apple Account email (Apple ID route, only if not using the API key) |
+   | `APPLE_PASSWORD` | the app-specific password (Apple ID route) |
+   | `APPLE_TEAM_ID` | the 10-character Team ID (Apple ID route) |
+
+   `APPLE_SIGNING_IDENTITY` is not a secret: the workflow reads it from the imported certificate. If both notarization routes are set, the API key is used.
+7. **Release as usual.** Push a version tag. The macOS job signs the app with the hardened runtime and `src-tauri/Entitlements.plist`, sends it to Apple, staples the ticket to the `.app`, then notarizes and staples the `.dmg` as well. The "Check the macOS signature" step fails the build unless `codesign --verify --deep --strict`, `spctl -a -t exec` and `xcrun stapler validate` (app and dmg) all pass and the signature is not ad-hoc.
+
+Things to know:
+- **Entitlements.** The hardened runtime blocks some things unless the app asks for them. Hatchling Desktop asks for one: `com.apple.security.automation.apple-events`, because Feed me asks Finder for the selected files through AppleScript. It does not need JIT (WebKit runs JavaScript in its own process), the microphone or camera, or network entitlements (those are for sandboxed apps). Watch with me's system audio uses ScreenCaptureKit, which needs the user's Screen Recording permission but no entitlement.
+- **Keychain prompt after the switch.** The sign-in session is kept in the macOS Keychain. Moving from an ad-hoc to a Developer ID signature changes the app's identity, so macOS may ask once whether Hatchling Desktop may use its saved item, or the user may need to sign in again.
+- **Updates keep working.** The updater's minisign key is separate from Apple signing.
+- **Homebrew.** Homebrew 5.0.0 announced that casks failing Gatekeeper checks would be disabled in the official cask repository from September 2026 (see the Homebrew section above). A notarized build passes Gatekeeper, so it can be listed in `homebrew/cask`.
+- If the certificate is set but no notarization credentials are, the build fails on purpose: a signed but not notarized app still shows the warning.
+
+Sources:
+- Tauri, "macOS Code Signing" (environment variables, notarization, CI): https://v2.tauri.app/distribute/sign/macos/
+- Apple, "Notarizing macOS software before distribution": https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution
+- Apple, "Developer ID": https://developer.apple.com/developer-id/
+- Homebrew 5.0.0 release notes: https://brew.sh/2025/11/12/homebrew-5.0.0/
+
 ---
 
 ## Windows
