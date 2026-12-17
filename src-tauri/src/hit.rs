@@ -343,6 +343,8 @@ pub fn spawn(app: &AppHandle) {
             if cfg!(windows) && want != taking && win.set_ignore_cursor_events(!want).is_ok() {
                 taking = want;
             }
+            // Only Windows has the press hook that reads this, and only Windows windows have an hwnd.
+            #[cfg(windows)]
             if let (Ok(mut g), Ok(hwnd)) = (GEOM.lock(), win.hwnd()) {
                 *g = Some(Geom { hwnd: hwnd.0 as isize, box_x: b.0 as f64, box_y: b.1 as f64, scale: f, taking });
             }
