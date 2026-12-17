@@ -11,6 +11,7 @@ import gunduUrl from "../src-tauri/icons/128x128@2x.png";
 import { findMascotId, GUNDU_JSON } from "./gundu";
 import { governPreview } from "./preview-governor";
 import { initLofiSettings } from "./lofi/settings-section";
+import { initCalendarSettings } from "./planner/calendar-section";
 import { initPlannerSettings } from "./planner/settings-section";
 import { initHelperSettings } from "./helpers-settings";
 import { CIRCLE_ACTIONS, CIRCLE_NAMES } from "./circle";
@@ -682,6 +683,7 @@ document.querySelectorAll<HTMLButtonElement>("[data-wander]").forEach((b) =>
 // ---------- Start ----------
 
 const planner = initPlannerSettings();
+const calendar = initCalendarSettings();
 
 function apply(s: Settings) {
   const mascotChanged = !settings || s.mascotId !== settings.mascotId;
@@ -713,6 +715,7 @@ async function main() {
   });
   initLofiSettings();
   await planner.start();
+  await calendar.start();
   initHelperSettings();
   void loadSaved();
   // Opened to a section (the tray's Reminders): scroll it into view, then and when asked again.

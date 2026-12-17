@@ -664,6 +664,9 @@ input[type="text"]:disabled {
 .seg.three {
   grid-template-columns: repeat(3, 1fr);
 }
+.seg.four {
+  grid-template-columns: repeat(4, 1fr);
+}
 .seg-item:hover {
   color: var(--ink);
 }
@@ -1063,4 +1066,39 @@ kbd {
 #summary-at-field.off {
   opacity: 0.45;
   pointer-events: none;
+}
+
+/* ---------- Calendar peek ---------- */
+.cal-next {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.cal-next:empty {
+  display: none;
+}
+.cal-next li {
+  white-space: pre-wrap;
+  animation: cal-in 260ms var(--ease) both;
+}
+.rem-item.bad {
+  border-color: var(--coral);
+}
+.rem-item.bad .rem-when {
+  color: var(--coral-deep);
+}
+@keyframes cal-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cal-next li {
+    animation: none;
+  }
 }

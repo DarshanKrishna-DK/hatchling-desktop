@@ -36,6 +36,8 @@ export interface Settings {
   /** The daily summary comes up by itself at `summaryAt` ("18:00"). */
   summaryOn: boolean;
   summaryAt: string;
+  /** Calendar peek: minutes before a meeting (1, 5, 10 or 15). */
+  calendarLead: number;
 }
 
 /** What the app says about who is signed in (see src-tauri/src/access.rs). */

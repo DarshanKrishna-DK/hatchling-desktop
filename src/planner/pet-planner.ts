@@ -8,7 +8,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { CardKind } from "../feed";
 import type { SfxName } from "../sfx/sfx";
-import { alertCard, breakDoneCard, focusDoneCard, remindCard, summaryCard } from "./cards";
+import { peekOver, type Peek } from "./calendar-model";
+import { alertCard, breakDoneCard, focusDoneCard, peekCard, remindCard, summaryCard } from "./cards";
 import { BREAK_MINUTES, doneFraction, endKey, leftLabel, type Firing, type FocusEnd, type FocusTimer, type ReminderView, type Summary } from "./model";
 
 interface Present {
@@ -43,6 +44,7 @@ export interface PlannerHost {
 
 type Item =
   | { kind: "alert"; firing: Firing }
+  | { kind: "peek"; peek: Peek }
   | { kind: "summary"; summary: Summary; asked: boolean }
   | { kind: "focus"; end: Extract<FocusEnd, { event: "focus" }> }
   | { kind: "break" };
@@ -60,6 +62,8 @@ export function initPlanner(host: PlannerHost) {
   /** Reminders put away without an answer (the mascot was clicked): not shown again on their own. */
   const dismissed = new Set<string>();
   const key = (f: Firing) => `${f.id}:${f.at}`;
+  /** Meetings put away without Join: not shown again on their own. */
+  const peeked = new Set<string>();
 
   // ---------- One card at a time ----------
 
@@ -68,6 +72,11 @@ export function initPlanner(host: PlannerHost) {
       if (dismissed.has(key(item.firing)) || queue.some((q) => q.kind === "alert" && q.firing.id === item.firing.id)) return;
       // Reminders go before the rest.
       const at = queue.findIndex((q) => q.kind !== "alert");
+      queue.splice(at === -1 ? queue.length : at, 0, item);
+    } else if (item.kind === "peek") {
+      if (peeked.has(item.peek.key) || queue.some((q) => q.kind === "peek" && q.peek.key === item.peek.key)) return;
+      // After reminders, before the rest.
+      const at = queue.findIndex((q) => q.kind !== "alert" && q.kind !== "peek");
       queue.splice(at === -1 ? queue.length : at, 0, item);
     } else {
       // One of each other kind is enough.
@@ -96,10 +105,12 @@ export function initPlanner(host: PlannerHost) {
   async function drain() {
     if (current || host.hidden() || host.busy() || !queue.length) return;
     const item = queue.shift()!;
+    // A meeting that waited behind something else and is over by now is not worth a card.
+    if (item.kind === "peek" && peekOver(item.peek, Date.now())) return void drain();
     const shown = await show(item).catch(() => false);
     if (!shown) {
       // Busy after all: try again when the mascot is free (see `free`).
-      if (item.kind === "alert" || item.kind === "focus" || item.kind === "break") queue.unshift(item);
+      if (item.kind === "alert" || item.kind === "peek" || item.kind === "focus" || item.kind === "break") queue.unshift(item);
     }
   }
 
@@ -111,6 +122,7 @@ export function initPlanner(host: PlannerHost) {
 
   async function show(item: Item): Promise<boolean> {
     if (item.kind === "alert") return showAlert(item.firing);
+    if (item.kind === "peek") return showPeek(item.peek);
     if (item.kind === "summary") {
       const c = summaryCard(item.summary, () => host.close());
       return put({ kind: "summary", card: c.card, keys: item.asked, face: "happy", sound: item.asked ? undefined : ["chime", 0.25] });
@@ -165,6 +177,31 @@ export function initPlanner(host: PlannerHost) {
       },
     });
     if (ok) void invoke("reminder_seen", { id: f.id }).catch(() => {});
+    return ok;
+  }
+
+  /** The mascot waves and shows the next meeting. */
+  async function showPeek(p: Peek): Promise<boolean> {
+    const c = peekCard(p, {
+      // The app holds the link: it is named by the event, and opened in the default browser.
+      join: () => {
+        peeked.add(p.key);
+        void invoke("calendar_join", { key: p.key }).catch(() => {});
+        host.close();
+      },
+      close: () => host.close(),
+    });
+    host.wake();
+    const ok = await put({
+      kind: "alert",
+      card: c.card,
+      focus: c.focus,
+      move: "wave",
+      face: "happy",
+      sound: ["chime", 0.4],
+      onGone: () => peeked.add(p.key),
+    });
+    if (ok) void invoke("calendar_seen", { key: p.key }).catch(() => {});
     return ok;
   }
 
@@ -255,6 +292,7 @@ export function initPlanner(host: PlannerHost) {
 
   async function start() {
     await listen<Firing>("pet:remind", (e) => enqueue({ kind: "alert", firing: e.payload }));
+    await listen<Peek>("pet:peek", (e) => enqueue({ kind: "peek", peek: e.payload }));
     await listen<{ timer: FocusTimer; end?: FocusEnd | null; now: number }>("pet:focus", (e) => onFocus(e.payload));
     await listen<Summary>("pet:summary", (e) => enqueue({ kind: "summary", summary: e.payload, asked: false }));
     await listen<string>("pet:open", (e) => {
@@ -270,6 +308,8 @@ export function initPlanner(host: PlannerHost) {
     drawRing();
     const pending = await invoke<Firing[]>("reminders_pending").catch(() => [] as Firing[]);
     for (const p of pending) enqueue({ kind: "alert", firing: p });
+    const peeks = await invoke<Peek[]>("calendar_pending").catch(() => [] as Peek[]);
+    for (const p of peeks) enqueue({ kind: "peek", peek: p });
     void drain();
   }
 
