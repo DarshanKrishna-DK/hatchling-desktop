@@ -58,6 +58,13 @@
   color: var(--pl-muted);
   animation: none;
 }
+.pl-peek .pl-mark {
+  background: var(--pl-coral);
+  color: #fff;
+}
+.pl-peek .pl-actions .pl-btn {
+  flex: 1;
+}
 .pl-focus .pl-mark {
   background: var(--pl-green);
   color: #fff;

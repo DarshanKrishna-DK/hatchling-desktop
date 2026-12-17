@@ -39,6 +39,8 @@ export interface Settings {
   /** Pomodoro rounds and break nudges (see src-tauri/src/rounds.rs and nudges.rs). */
   pomodoro: { rounds: number; work: number; short: number; long: number };
   nudges: Record<"stretch" | "water" | "eyes", { on: boolean; every: number }>;
+  /** Calendar peek: minutes before a meeting (1, 5, 10 or 15). */
+  calendarLead: number;
 }
 
 /** What the app says about who is signed in (see src-tauri/src/access.rs). */

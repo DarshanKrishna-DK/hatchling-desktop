@@ -120,6 +120,12 @@ Nothing goes back to the clipboard until you click **Copy result**.
 
 **Screenshot** takes a picture of the screen. Your mascot steps out of the way, the screen dims, and you drag over the part you want, or click **Whole screen** (Enter does the same). Esc cancels. The picture is saved as a PNG in `Pictures\Hatchling`, with the date and time in its name, and copied, ready to paste. Your mascot snaps it with a flash and hands you a card: **Open folder**, **Open**, **Copy again**, or drag the card into any app. With more than one screen, each screen gets its own window and you can pick on any of them. To start screenshots from the keyboard, turn on **Take a screenshot with a shortcut** in the settings window under **Screenshots** (Ctrl + Alt + S to start with, and you can change it). It is off until you turn it on. Screenshots work on Windows for now.
 
+### Calendar peek
+
+Your mascot waves and shows your next meeting a few minutes before it starts (1, 5, 10 or 15 minutes, 5 by default): the title, the time, the place, and a **Join** button when the event has a Zoom, Google Meet or Teams link. Join opens the link in your default browser. Each meeting peeks once. While a focus session runs nothing comes up; it waits for the break. If your mascot is hidden, a system notification goes out too.
+
+There is no Google sign-in. In the settings window under **Calendar peek**, paste the private iCal address of your calendar: Google Calendar calls it the secret address in iCal format, Outlook the published ICS link (Publish calendar), iCloud the public calendar link. `webcal://` links work. **Test** shows the next three meetings. Anyone with the address can read the calendar, so it is kept in the system keychain (Windows Credential Manager or macOS Keychain), shown masked, and never written to a file or a log. The feed is read every 10 minutes and when the computer wakes up, on this computer (10 second limit, 2 MB at most); if a read fails the last good copy stays. All-day events and meetings you declined are left out (a declined meeting is only known when the calendar is named after your address, as Google's feeds are).
+
 ### Reminders
 
 Pick **Remind me** in the circle. Type what to remember, then pick when: **In 10 minutes**, **In 1 hour**, **This evening 6 PM**, **Tomorrow 9 AM**, or any day and time in the pickers (type a time like `6:30 pm` or pick one from the list). It can repeat every day, on weekdays or every week.

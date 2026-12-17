@@ -56,6 +56,11 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// A Focus session is running (or paused): nothing should come up until the break.
+pub fn focusing(app: &AppHandle) -> bool {
+    app.try_state::<Planner>().is_some_and(|p| p.timer.lock().is_ok_and(|t| t.phase == focus::Phase::Focus))
+}
+
 fn today(zone: &dyn Zone) -> String {
     clock::date_text(clock::to_local(zone, clock::now()).date)
 }

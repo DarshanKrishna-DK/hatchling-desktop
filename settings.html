@@ -145,6 +145,30 @@
         </div>
       </section>
 
+      <section class="card" id="calendar-card" aria-labelledby="calendar-title">
+        <div class="card-head">
+          <h2 id="calendar-title">Calendar peek</h2>
+        </div>
+        <p class="body">Your mascot waves and shows your next meeting a few minutes before it starts, with a Join button when it has a Zoom, Meet or Teams link. There is no sign-in: paste the private iCal address of your calendar. Google Calendar calls it the secret address in iCal format, Outlook the published ICS link, and iCloud the public calendar link.</p>
+        <ul class="rem-list" id="calendar-list" aria-label="Your calendars"></ul>
+        <div class="field">
+          <label for="calendar-url" id="calendar-url-label">Private iCal address</label>
+          <input type="text" id="calendar-url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://... or webcal://..." aria-describedby="calendar-note" />
+          <p class="note tight" id="calendar-note">Anyone with this address can read your calendar, so it is kept in the system keychain on this computer, never in a file or a log, and shown here only hidden.</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn small" id="calendar-test">Test</button>
+          <button type="button" class="btn small primary" id="calendar-add">Add calendar</button>
+        </div>
+        <p class="status" id="calendar-status" role="status"></p>
+        <ul class="cal-next" id="calendar-next" aria-label="Next meetings"></ul>
+        <div class="field">
+          <span class="label" id="calendar-lead-label">Peek this long before a meeting</span>
+          <div class="seg four" role="radiogroup" aria-labelledby="calendar-lead-label" id="calendar-lead"></div>
+          <p class="note tight">Nothing pops up while a focus session runs. It waits for the break. All-day events and meetings you declined are left out.</p>
+        </div>
+      </section>
+
       <section class="card" id="focus-card" aria-labelledby="focus-title">
         <div class="card-head">
           <h2 id="focus-title">Focus and today</h2>

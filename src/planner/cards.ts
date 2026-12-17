@@ -29,6 +29,7 @@ import {
   type Summary,
   type When,
 } from "./model";
+import { peekHeading, peekMeta, type Peek } from "./calendar-model";
 import { closeSheet, dayField, segmented, timeField } from "./pickers";
 
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
@@ -275,6 +276,25 @@ export function alertCard(f: Firing, act: { snooze(minutes: number): void; done(
   foot.append(done);
   card.append(row, foot);
   return { card, focus: () => done.focus() };
+}
+
+/** A meeting about to start: its title, the time and place, and Join when it has a link. */
+export function peekCard(p: Peek, act: { join(): void; close(): void }) {
+  const card = shell("pl-peek", peekHeading(p, Date.now()), "clock", act.close);
+  card.append(h("p", "pl-big", p.title), h("p", "pl-sub", peekMeta(p)));
+  const foot = h("div", "pl-actions");
+  let focus: () => void = () => {};
+  if (p.canJoin) {
+    const join = button("Join", "primary", act.join);
+    foot.append(button("Not now", "quiet", act.close), join);
+    focus = () => join.focus();
+  } else {
+    const ok = button("Got it", "primary", act.close);
+    foot.append(ok);
+    focus = () => ok.focus();
+  }
+  card.append(foot);
+  return { card, focus };
 }
 
 /** Today so far. */
