@@ -1426,7 +1426,10 @@ export function initFeed(host: FeedHost) {
   /** The rectangles the fan takes on the stage: each button with its label, the list, the field and the caption. */
   function ringParts(): number[][] {
     if (!ringEl) return [];
-    const rects = [...ringEl.querySelectorAll(".feed-item:not(.row), .feed-label span, .feed-list, .feed-field")].map((e) => rectOf(e, 6));
+    // The native window clips to these rectangles on Windows. Leave room around every
+    // button for its enlarged focus state, number badge and outline, even before it is focused.
+    const rects = [...ringEl.querySelectorAll(".feed-item:not(.row)")].map((e) => rectOf(e));
+    rects.push(...[...ringEl.querySelectorAll(".feed-label span, .feed-list, .feed-field")].map((e) => rectOf(e, 6)));
     const m = middle();
     const box = el.parentElement!.getBoundingClientRect();
     // The caption changes with the button in focus: keep the widest it can be.
