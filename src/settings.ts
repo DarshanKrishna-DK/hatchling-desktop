@@ -705,6 +705,9 @@ const calendar = initCalendarSettings();
 function apply(s: Settings) {
   const mascotChanged = !settings || s.mascotId !== settings.mascotId;
   settings = s;
+  const appVersion = $("app-version");
+  appVersion.textContent = `Version ${s.version}`;
+  appVersion.hidden = !s.version;
   if (mascotChanged && !previewId) showInPreview(s.mascotId);
   renderSaved();
   renderAccount();

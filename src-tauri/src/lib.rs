@@ -846,9 +846,15 @@ fn check_for_update(app: &AppHandle, by_user: bool) {
     match result {
         Ok(Some(update)) => {
             let version = update.version.clone();
-            *state(app).pending_update.lock().unwrap() = Some(update);
+            let first_notice = {
+                let st = state(app);
+                let mut pending = st.pending_update.lock().unwrap();
+                let changed = pending.as_ref().map(|previous| previous.version.as_str()) != Some(version.as_str());
+                *pending = Some(update);
+                changed
+            };
             set_update_text(app, "Install the update and restart", true);
-            if by_user {
+            if by_user || first_notice {
                 planner::notify(app, "Hatchling Desktop", &format!("Version {version} is ready. Choose Install the update and restart in the tray menu."));
             }
         }
