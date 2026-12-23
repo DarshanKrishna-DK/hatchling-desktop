@@ -598,8 +598,8 @@ pub fn make_actions() -> Vec<Action> {
         action("make.qr", "QR code", "A QR code of a link or some text", "qr", vec![OptSpec::Text { id: "text", label: "Link or text", placeholder: "https://", hint: "Leave it empty to use what you copied", secret: false, optional: true }]),
         action(
             "make.password",
-            "Password",
-            "A strong password, copied and kept nowhere",
+            "Password / PIN",
+            "Generate and copy it on this device",
             "key",
             vec![choice("length", "How long", "20", &[("12", "12"), ("16", "16"), ("20", "20"), ("32", "32")]), choice("kind", "Made of", "all", &[("all", "All signs"), ("plain", "No signs"), ("pin", "Numbers")])],
         ),

@@ -36,8 +36,6 @@ interface Screen {
   tertiary?: { label: string; run: () => Promise<unknown> };
   /** A quiet line under the buttons, with moving dots. */
   waiting?: string;
-  /** A quiet line under the buttons, without dots. */
-  note?: string;
 }
 
 const signIn = () => invoke("access_sign_in");
@@ -73,9 +71,8 @@ function screenFor(v: AccessView): Screen {
     default:
       return {
         title: "Sign in to Hatchling",
-        body: "Hatchling Desktop comes with Hatchling Lifetime. Sign in with your Hatchling account to bring your mascot to your desktop.",
+        body: "Sign in with your Hatchling Lifetime account to bring your companion to your desktop.",
         primary: { label: "Continue in your browser", run: signIn },
-        note: "Google or email",
       };
   }
 }
@@ -112,7 +109,7 @@ function paint(v: AccessView) {
   setButton(secondary, s.secondary);
   setButton(tertiary, s.tertiary);
   status.dataset.kind = v.message ? "error" : "info";
-  status.textContent = v.message ?? s.waiting ?? s.note ?? "";
+  status.textContent = v.message ?? s.waiting ?? "";
   if (!v.message && s.waiting) {
     const dots = document.createElement("span");
     dots.className = "gate-dots";

@@ -23,7 +23,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { currentMonitor, cursorPosition, type Window as TauriWindow } from "@tauri-apps/api/window";
 import { icon } from "./feed-icons";
-import { CIRCLE_ACTIONS } from "./circle";
+import { MOVES, PINNABLE, pinsFor, homeSlots } from "./circle";
 import { closeSheet } from "./planner/pickers";
 import { FOCUS_CHOICES, leftLabel, mascotChoices, parseMinutes, type FocusTimer, type SavedMascot } from "./planner/model";
 import type { SfxName } from "./sfx/sfx";
@@ -133,7 +133,7 @@ export interface FeedHost {
 export type CardKind = "result" | "form" | "alert" | "summary" | "focus";
 
 export interface CircleState {
-  /** The pinned actions, in order (six at most). */
+  /** The pinned actions, in order (seven at most). */
   pinned: string[];
   /** Put the most used pinned actions first. */
   smart: boolean;
@@ -719,7 +719,12 @@ export function initFeed(host: FeedHost) {
     // Called with the shortcut it comes over to the cursor; clicked, it stays where it stands.
     if (!here) await hopToCursor();
     if (mine !== session) return;
-    await makeRoom(ringNeed());
+    const monitor = await currentMonitor().catch(() => null);
+    if (mine !== session) return;
+    const height = monitor ? monitor.workArea.size.height / monitor.scaleFactor : 580;
+    compactHome = height < 468;
+    listHeight = Math.min(300, Math.max(96, height - 292));
+    await makeRoom({ ...ringNeed(), t: compactHome ? -228 : -300 });
     if (mine !== session) return;
     place();
     face("happy");
@@ -834,19 +839,39 @@ export function initFeed(host: FeedHost) {
     void finish(true);
   }
 
+  let compactHome = false;
+  let listHeight = 300;
+
   /** The circle: the pinned actions around the mascot, and "..." for everything else. */
   function openCircle(copied: number, top: string) {
     const c = host.circle();
     const reopen = () => openCircle(copied, top);
     const all = circleItems(copied, reopen);
-    let pinned = c.pinned.filter((id) => all[id]).slice(0, 6);
+    let pinned = pinsFor(c.pinned);
     // Most used first, when asked for. Equal counts keep the order that was chosen.
     if (c.smart) pinned = pinned.map((id, i) => ({ id, i })).sort((a, b) => (c.uses[b.id] ?? 0) - (c.uses[a.id] ?? 0) || a.i - b.i).map((p) => p.id);
-    const rest = CIRCLE_ACTIONS.filter((id) => !pinned.includes(id));
+    if (compactHome) pinned = pinned.slice(0, 3);
+    const rest = PINNABLE.filter(id => !pinned.includes(id));
     const list: RingItem[] = pinned.map((id) => all[id]);
-    if (rest.length) list.push({ label: "More", hint: "Everything else I can do", icon: "more", quiet: true, run: () => openRest(rest.map((id) => all[id]), top, reopen) });
+    const actions = () => {
+      const moves = circleItems(copied, actions);
+      const choices = MOVES.map(id => moves[id]);
+      choices.push({ label: "Back", hint: "Back to the circle", icon: "back", quiet: true, run: reopen });
+      showRing(choices, "Actions", reopen);
+    };
+    list.push({ label: "Actions", hint: "Wave, dance, nap, walk or set wandering", icon: "wave", run: actions });
+    const more = () => {
+      const other = circleItems(copied, more);
+      const rows = rest.map(id => other[id]);
+      rows.push({ label: "Desktop updates", hint: "Check for updates in Settings", run: () => {
+        void finish();
+        void invoke("feed_call_action", { action: "updates" }).catch(() => {});
+      } });
+      openRest(rows, "More", reopen);
+    };
+    list.push({ label: "More", hint: "More tools, settings and updates", icon: "more", quiet: true, run: more });
     homeFan = reopen;
-    showRing(list, top, giveBack);
+    showRing(list, top, giveBack, 0, true);
   }
 
   /** The list behind "...": every action that is not pinned, by name. */
@@ -855,7 +880,7 @@ export function initFeed(host: FeedHost) {
     const list: RingItem[] = rest.map((i) => ({ ...i, label: state(i), row: true, quiet: false, caption: [i.label, i.hint] }));
     list.push({ label: "Back", hint: "Back to the circle", icon: "back", quiet: true, at: -78, run: back });
     const mine = session;
-    void makeRoom({ ...ringNeed(), t: -(150 + Math.min(rest.length, 9) * 34) }).then(() => {
+    void makeRoom({ ...ringNeed(), t: -(126 + Math.min(listHeight, rest.length * 34 + 12)) }).then(() => {
       if (mine !== session) return;
       place();
       showRing(list, top, back);
@@ -876,7 +901,7 @@ export function initFeed(host: FeedHost) {
         void finish();
       },
     }));
-    list.push({ label: "Back", hint: "Back to the circle", icon: "back", quiet: true, run: back });
+    list.push({ label: "Back", hint: "Back to Actions", icon: "back", quiet: true, run: back });
     showRing(list, "Wander", back, ["never", "sometimes", "often"].indexOf(now));
   }
 
@@ -1279,7 +1304,7 @@ export function initFeed(host: FeedHost) {
   }
 
   /** Open a page of the fan. `top` is the small line of the caption (what was fed, or the step). */
-  function showRing(list: RingItem[], top: string, back: () => void, first = 0) {
+  function showRing(list: RingItem[], top: string, back: () => void, first = 0, homeMenu = false) {
     clearRing(ringEl !== null);
     phase = "ring";
     items = list;
@@ -1294,12 +1319,19 @@ export function initFeed(host: FeedHost) {
     const ring = h("div", "feed-ring");
     if (top === "Switch mascot") ring.dataset.page = "switch";
     ring.setAttribute("role", "menu");
-    ring.setAttribute("aria-label", "What to do with these files");
+    ring.setAttribute("aria-label", homeMenu ? "Companion menu" : top || "File actions");
+    if (homeMenu) ring.dataset.page = "home";
+    if (top === "More") ring.dataset.page = "more";
     const pill = list.some((i) => i.pill);
-    const where = slots(list.length, pill);
+    const where = homeMenu ? homeSlots(list.length) : slots(list.length, pill);
     // Choices with long names sit in a short list above the mascot.
     const panel = list.some((i) => i.row) ? h("div", "feed-list") : null;
-    if (panel) ring.append(panel);
+    const scroller = h("div", "feed-scroll");
+    if (panel) {
+      panel.style.maxHeight = `${listHeight}px`;
+      panel.append(scroller);
+      ring.append(panel);
+    }
     list.forEach((item, i) => {
       if (item.row && panel) {
         const b = h("button", `feed-item row${item.primary ? " primary" : ""}${item.thumb !== undefined ? " has-pic" : ""}`);
@@ -1330,10 +1362,11 @@ export function initFeed(host: FeedHost) {
           b.append(pic);
         }
         b.append(h("span", "feed-row-name", item.label));
-        if (i < 9) b.append(h("span", "feed-key", String(i + 1)));
+        b.setAttribute("aria-label", `${item.label}. ${item.hint}`);
+        if (i < 9) b.setAttribute("aria-keyshortcuts", String(i + 1));
         b.addEventListener("pointerenter", () => setFocus(i, true));
         b.addEventListener("click", () => choose(i));
-        panel.append(b);
+        scroller.append(b);
         return;
       }
       const s = where[i];
@@ -1354,8 +1387,23 @@ export function initFeed(host: FeedHost) {
       b.tabIndex = -1;
       if (item.pill) b.append(h("span", "feed-pill-text", item.label));
       else b.append(icon(item.icon ?? "file"));
-      if (i < 9) b.append(h("span", "feed-key", String(i + 1)));
-      b.addEventListener("pointerenter", () => setFocus(i, true));
+      if (i < 9) {
+        b.setAttribute("aria-keyshortcuts", String(i + 1));
+      }
+      if (homeMenu) {
+        // Buttons pass under the stationary pointer as they expand from the companion.
+        b.addEventListener("pointermove", () => {
+          if (ringEl === ring && !b.classList.contains("focus")) setFocus(i, true);
+        });
+        b.addEventListener("pointerleave", () => {
+          if (ringEl !== ring || focus !== i || !b.classList.contains("focus")) return;
+          b.classList.remove("focus");
+          lookAt(null);
+          setCaption(top, "", "");
+        });
+      } else {
+        b.addEventListener("pointerenter", () => setFocus(i, true));
+      }
       b.addEventListener("click", () => choose(i));
       slot.append(b);
       if (!item.pill) {
@@ -1383,8 +1431,15 @@ export function initFeed(host: FeedHost) {
     layer.append(ring);
     ringEl = ring;
     setCaption(top, "", "");
-    focus = -1;
-    setFocus(Math.min(first, list.length - 1), true);
+    if (homeMenu) {
+      // Keep the keyboard entry point without showing a selection before interaction.
+      focus = first;
+      ring.querySelectorAll<HTMLButtonElement>(".feed-item")[first].tabIndex = 0;
+      lookAt(null);
+    } else {
+      focus = -1;
+      setFocus(Math.min(first, list.length - 1), true);
+    }
     host.sound("bloom", 0.3);
     host.bump(900);
     if (!reduced() && !calm()) squash([[1, 1], [1.08, 0.92, 0.3], [0.97, 1.04, 0.65], [1, 1]], 320);
@@ -1440,15 +1495,19 @@ export function initFeed(host: FeedHost) {
   function setFocus(i: number, silent = false) {
     if (!ringEl || i < 0 || i >= items.length) return;
     const buttons = ringEl.querySelectorAll<HTMLButtonElement>(".feed-item");
-    if (focus !== i) {
-      buttons.forEach((b, k) => b.classList.toggle("focus", k === i));
+    if (focus !== i || !buttons[i]?.classList.contains("focus")) {
+      buttons.forEach((b, k) => {
+        b.classList.toggle("focus", k === i);
+        b.tabIndex = k === i ? 0 : -1;
+      });
+      if (!silent) buttons[i]?.focus({ preventScroll: true });
       focus = i;
       if (!silent) host.sound("click", 0.14);
       // The mascot looks at the button in question.
       const slot = buttons[i]?.parentElement;
       if (items[i].row) {
         lookAt(0, -150);
-        buttons[i]?.scrollIntoView({ block: "nearest" });
+        if (!silent) buttons[i]?.scrollIntoView({ block: "nearest" });
       } else if (slot) lookAt(Number(slot.dataset.x) * 0.9, Number(slot.dataset.y) * 0.9);
     }
     const top = captionEl?.firstElementChild?.textContent ?? "";
@@ -1461,7 +1520,7 @@ export function initFeed(host: FeedHost) {
     if (!items.length) return;
     // A list is walked from top to bottom.
     if (items.some((i) => i.row)) return void setFocus((Math.max(0, focus) + dir + items.length) % items.length);
-    const where = slots(items.length, items.some((i) => i.pill));
+    const where = ringEl?.dataset.page === "home" ? homeSlots(items.length) : slots(items.length, items.some((i) => i.pill));
     const here = where[Math.max(0, focus)].pos;
     const next = (here + dir + items.length) % items.length;
     setFocus(where.findIndex((s) => s.pos === next));
@@ -1473,8 +1532,11 @@ export function initFeed(host: FeedHost) {
     setFocus(i, true);
     host.sound("pop", 0.35);
     const b = ringEl?.querySelectorAll<HTMLElement>(".feed-item")[i];
-    if (b && !reduced()) b.animate([{ transform: "scale(1.1)" }, { transform: "scale(0.86)", offset: 0.4 }, { transform: "scale(1.16)" }], { duration: 200, easing: "ease-out" });
-    window.setTimeout(() => item.run(), reduced() ? 0 : 130);
+    if (b && !item.row && !reduced()) b.animate([{ transform: "scale(1.1)" }, { transform: "scale(0.86)", offset: 0.4 }, { transform: "scale(1.16)" }], { duration: 200, easing: "ease-out" });
+    const current = ringEl;
+    window.setTimeout(() => {
+      if (current === ringEl && phase === "ring") item.run();
+    }, reduced() ? 0 : 130);
   }
 
   /** The page of the fan that is open, so Back from a question returns to it. */

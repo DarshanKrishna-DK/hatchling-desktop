@@ -43,7 +43,7 @@ pub struct Config {
     pub screens: String,
     /// macOS: no Dock icon and no Cmd-Tab entry; the menu bar icon is the way in. Ignored elsewhere.
     pub hide_dock: bool,
-    /// The actions circle: the actions pinned around the mascot, in order (six at most).
+    /// The actions circle: the actions pinned around the mascot, in order (seven at most).
     pub circle: Vec<String>,
     /// Put the most used pinned actions first.
     pub circle_smart: bool,
@@ -87,7 +87,7 @@ pub struct Config {
 pub const DEFAULT_FEED_SHORTCUT: &str = "Ctrl+Alt+H";
 
 /// The actions pinned around the mascot until the user picks their own.
-pub const DEFAULT_CIRCLE: [&str; 6] = ["stay", "files", "paste", "lofi", "make", "dance"];
+pub const DEFAULT_CIRCLE: [&str; 7] = ["files", "paste", "lofi", "make", "folder", "focus", "remind"];
 /// Every action the circle knows, pinned or in the list behind the "..." button.
 pub const CIRCLE_ACTIONS: [&str; 21] = ["stay", "files", "folder", "paste", "lofi", "make", "remind", "focus", "summary", "clipboard", "screenshot", "workbench", "wave", "dance", "nap", "walk", "watch", "wander", "mascot", "settings", "hide"];
 

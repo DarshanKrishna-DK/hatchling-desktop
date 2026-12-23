@@ -559,7 +559,7 @@ pub fn show_gate(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, GATE, WebviewUrl::App("gate.html".into()))
         .title("Hatchling Desktop")
-        .inner_size(400.0, 500.0)
+        .inner_size(400.0, 344.0)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)

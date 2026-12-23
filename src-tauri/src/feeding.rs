@@ -653,6 +653,7 @@ pub async fn feed_call_action(app: AppHandle, action: String) {
             feed_files(&app, files, "picked");
         }
         "settings" => crate::open_settings(&app),
+        "updates" => crate::open_settings_at(&app, Some("updates")),
         "corner" => crate::place_pet(&app, true),
         "hide" => crate::hide_for_an_hour(&app),
         _ => {}

@@ -16,54 +16,25 @@ Hatchling Desktop comes with **Hatchling Lifetime**. The first time it starts it
 
 ## Install
 
-Download the latest version from the **Releases** page of this repository.
-
-> **About the warnings.** Hatchling Desktop is not signed with a paid Apple or Microsoft certificate. Both systems warn about apps like that the first time you open them. The warning means "we do not know who made this", not "this is harmful". The steps below get you past it once. Updates after that install without the warning.
-
 ### macOS
 
-**Recommended: install with one line in Terminal.** Open Terminal (Applications > Utilities) and paste:
+Open Terminal, paste this command and press Return.
 
 ```sh
 curl -fsSL https://get-hatchling.com/install-mac.sh | bash
 ```
 
-It downloads the latest universal `.dmg` from the Releases page, checks it, copies **Hatchling Desktop** to Applications and opens it. Files downloaded with `curl` are not marked as downloaded from the internet, so macOS does not show the "could not verify" warning. You can read the script first at the same address.
-
-**Or download it yourself:**
-
-1. Download the file that ends in **`_universal.dmg`**.
-2. Open it and drag **Hatchling Desktop** into **Applications**.
-3. Open **Hatchling Desktop** from Applications. macOS says it cannot check the app for malware and does not open it. Click **Done**. (Do not click Move to Trash.)
-4. Open **System Settings > Privacy & Security** and scroll down to **Security**. Next to the line about Hatchling Desktop, click **Open Anyway**.
-5. Enter your Mac login password, click **OK**, and click **Open Anyway** again if asked.
-
-Your mascot appears in the bottom right corner, and a small Hatchling icon appears in the menu bar. You only do this once.
-
-On macOS 15 Sequoia and later, right-click > Open no longer skips this step. The Open Anyway button stays available for about an hour after the blocked launch.
-
-If you are comfortable with Terminal, you can replace steps 3 to 5 with:
-
-```sh
-xattr -dr com.apple.quarantine "/Applications/Hatchling Desktop.app"
-```
-
-Why the warning appears on a Mac: Apple trusts apps without asking only when the maker pays for an Apple Developer account and sends each version to Apple for checking (notarization). Hatchling Desktop uses the free signature Apple allows (an "ad-hoc" signature), which Apple silicon Macs need to run any app at all, but it does not tell Apple who made it.
-
-Once Hatchling Desktop is signed with an Apple Developer ID and notarized (the release workflow already supports it, see [docs/distribution.md](docs/distribution.md#turning-on-notarization)), the warning goes away completely and the downloaded `.dmg` opens like any other Mac app. The release notes say which kind of build each version is.
+The script checks the latest stable app and installs it in Applications. The app is not notarized by Apple.
 
 ### Windows
 
-1. Download the file that ends in **`_x64-setup.exe`**. (An `.msi` is there too if you prefer it.)
-2. Open it. If you see a blue box saying **"Windows protected your PC"**, click **More info**.
-3. Check that it says Hatchling Desktop, then click **Run anyway**.
-4. The installer finishes on its own. It installs just for you, so it does not ask for an administrator password.
+Open PowerShell, paste this command, press Enter and follow the setup prompts.
 
-Your mascot appears in the bottom right corner, and the Hatchling icon sits in the notification area of the taskbar (click the small arrow if you do not see it).
+```powershell
+irm https://get-hatchling.com/install-windows.ps1 | iex
+```
 
-Why the warning appears on Windows: Microsoft Defender SmartScreen warns about programs that are not signed with a paid certificate and that few people have downloaded yet. The warning fades as more people install each version, but it can return for a while after a new version comes out. If your PC has Smart App Control turned on, or your workplace manages it, Windows may block the installer completely.
-
-More detail, with sources, is in [docs/distribution.md](docs/distribution.md).
+Review the [macOS script](https://get-hatchling.com/install-mac.sh) or [Windows script](https://get-hatchling.com/install-windows.ps1) before running it. If your system blocks installation, keep security protections enabled and contact Hatchling support.
 
 ## Using it
 
@@ -97,16 +68,16 @@ Cannot find the tray icon? Open Hatchling Desktop again from the Start menu (Win
 
 If your computer is set to reduce motion (Windows: Settings > Accessibility > Visual effects > Animation effects; macOS: System Settings > Accessibility > Display > Reduce motion), the mascot holds still poses, never walks, and does not follow the cursor or wave when you hover.
 
-**Never in your way.** The mascot strolls only when you have been away from the keyboard and mouse for a minute, never near your cursor, and only a few steps from its home before it walks back. Choose how often under **Where it stays** in the settings window: **Never**, **Now and then** or **Often**. Turn on **Stay here** and it does not walk at all.
+**Never in your way.** The mascot strolls only when you have been away from the keyboard and mouse for a minute, never near your cursor, and only a few steps from its home before it walks back. Choose how often under **Where it stays** in the settings window: **Never**, **Now and then** or **Often**. Turn on **Stay here** and it does not walk at all. Under Where it stays, select Walk across all screens or Stay on this screen. On macOS, menu bar mode hides the Dock icon.
 
 ### The actions circle
 
-Click your mascot and its actions open around it. Ctrl + Alt + H with nothing selected opens the same circle where your cursor is. Pick with the mouse, the arrow keys and Enter, or the number next to an action. Esc closes it.
+Click your companion or press Ctrl + Alt + H with nothing selected to open the menu. Choose with the mouse, arrow keys and Enter, or number keys 1 to 9. Esc goes back or closes the menu.
 
 The circle and the cards it opens stay open while you work in other apps; nothing closes by itself. Click your mascot again to close everything at once: it then goes back to its place. A card's own close button closes only that card, and Esc closes the card in front. While something is open, your mascot stays put: it does not walk, nap or wander off.
 
-- Up to 6 actions sit around the mascot. To start with these are **Stay here**, **Pick files**, **Paste**, **Play music**, **Make** and **Dance**.
-- The dots open a list of everything else: Pick folder, Remind me, Focus, Today, Workbench, Clipboard, Screenshot, Wave, Nap, Walk, Watch with me, Wander, Switch mascot, Settings and Hide.
+- Pin up to seven shortcuts. The inner arc starts with **Pick files**, **Paste**, **Play music** and **Make**. The upper arc adds **Pick folder**, **Focus** and **Remind me**.
+- **Actions** groups Wave, Dance, Nap, Walk and Wander. **More** includes Desktop updates, unpinned tools and any shortcuts that do not fit on shorter displays.
 - In the settings window, under **Actions circle**, choose which actions are pinned and their order (drag a row, or use the up and down arrow keys). **Put my most used actions first** sorts the pinned ones by how often you use them. The count stays on this computer and is never sent anywhere.
 
 **Make** creates small things from a few words, with no file needed:
@@ -130,7 +101,7 @@ Made files go to Downloads or the folder you picked for results. When results go
 
 Nothing goes back to the clipboard until you click **Copy result**.
 
-**Screenshot** takes a picture of the screen. Your mascot steps out of the way, the screen dims, and you drag over the part you want, or click **Whole screen** (Enter does the same). Esc cancels. The picture is saved as a PNG in `Pictures\Hatchling`, with the date and time in its name, and copied, ready to paste. Your mascot snaps it with a flash and hands you a card: **Open folder**, **Open**, **Copy again**, or drag the card into any app. With more than one screen, each screen gets its own window and you can pick on any of them. To start screenshots from the keyboard, turn on **Take a screenshot with a shortcut** in the settings window under **Screenshots** (Ctrl + Alt + S to start with, and you can change it). It is off until you turn it on. Screenshots work on Windows for now.
+**Screenshot** takes a picture of the screen. Your mascot steps out of the way, the screen dims, and you drag over the part you want, or click **Whole screen** (Enter does the same). Esc cancels. The picture is saved as a PNG in `Pictures\Hatchling`, with the date and time in its name, and copied, ready to paste. Your mascot snaps it with a flash and hands you a card: **Open folder**, **Open**, **Copy again**, or drag the card into any app. With more than one screen, each screen gets its own window and you can pick on any of them. To start screenshots from the keyboard, turn on **Take a screenshot with a shortcut** in the settings window under **Screenshots** (Ctrl + Alt + S to start with, and you can change it). It is off until you turn it on. Screenshots work on Windows and macOS. On macOS, the system screenshot picker opens and may request Screen Recording permission.
 
 ### Calendar peek
 
@@ -150,7 +121,7 @@ Reminders are kept on this computer only. They survive a restart. A reminder tha
 
 Pick **Focus** in the circle and choose 25 or 50 minutes, or type your own. Your mascot sits calmly with a focused face: no walks, no waves, no naps. A small ring beside it fills up as the time goes (turn it off in the settings window under **Focus and today**). Open **Focus** again to pause, skip or stop.
 
-When the time is up your mascot cheers and suggests a 5 minute break. The end of the break is told gently. Your focus minutes and sessions are counted on this computer only.
+When the time is up your mascot cheers and suggests a 5 minute break. Choose Pomodoro rounds for alternating work and rest. Enable break nudges in Settings for stretch, water and eye rest reminders. The end of the break is told gently. Your focus minutes and sessions are counted on this computer only.
 
 ### Today
 
@@ -186,11 +157,11 @@ The ring shows the 7 most useful actions first. **More** shows the rest. What th
 
 **Office files.** Word, PowerPoint and Excel files become PDFs with the converter built into Hatchling, which needs nothing else. When Microsoft Office or LibreOffice is on the computer, **Exact PDF** asks it for a copy that looks exactly like the original. Old .doc, .xls and .ppt files need one of those two; without them, the mascot says so.
 
-**HEIC photos** from phones open with the HEIF Image Extensions that Windows uses for the Photos app. If they are missing, the mascot says which free extension from the Microsoft Store to add. The same goes for AVIF pictures and the AV1 Video Extension.
+**HEIC photos** from phones open with macOS built-in image conversion or the HEIF Image Extensions that Windows uses for the Photos app. If they are missing, the mascot says which free extension from the Microsoft Store to add. The same goes for AVIF pictures and the AV1 Video Extension.
 
 Video and sound use the encoders that come with Windows (Media Foundation), so there is nothing extra to install. Video kinds that Windows cannot read, such as some MKV and WebM files, get a plain message. They are not ready on macOS yet.
 
-**The workbench.** Three tools need more room than a ring, so they open in their own window: **Sign** a PDF (draw or type a signature, drag it into place, and keep it on this computer for next time), **Frame** a screenshot (background colour or gradient, room around it, round corners, a shadow) and **Edit** a photo (crop, turn, flip, brightness, contrast, colour and a few filters). Open it from the ring after feeding a PDF or a picture, or choose **Workbench** in the actions circle. Ctrl + S saves, Alt + 1 to 3 changes tool, Esc closes the window.
+**The workbench.** Three tools need more room than a ring, so they open in their own window: **Sign** a PDF (draw or type a signature, drag it into place, and keep it on this computer for next time), **Frame** a screenshot (background colour or gradient, room around it, round corners, a shadow) and **Edit** a photo (crop, turn, flip, brightness, contrast, colour and a few filters). Open it from the ring after feeding a PDF or a picture, or choose **Workbench** in the actions circle. Ctrl + S saves, Alt + 1 to 3 changes tool, Esc closes the window. On macOS, the workbench offers Frame and Edit, with Option and a digit to switch tools. PDF signing and screen colour picking are available on Windows.
 
 Good to know:
 
@@ -207,7 +178,7 @@ Good to know:
 - On Windows the same key also **starts Hatchling** when it is closed. Windows keeps the key on the Start menu entry. This starts working after you have opened Hatchling once and closed it with **Quit Hatchling**. Opening Hatchling Desktop again from the Start menu calls the mascot in the same way.
 - On a Mac the key works while Hatchling is open. To open it from the keyboard, use Spotlight (Command + Space, type Hatchling), or make a shortcut in the Shortcuts app with the action **Open App**, choose Hatchling Desktop, and give it a key. The first time you use the shortcut with Finder, macOS asks whether Hatchling Desktop may control Finder; it needs that to see which files you selected.
 
-You can change the key, or turn it off, in the settings window under **Feed me**.
+You can change the key, or turn it off, in the settings window under **Feed me**. On Windows, Alt + F4 while the mascot is focused hides it for an hour. On macOS, use Hide for an hour or Quit Hatchling in the menu bar. Press the call shortcut to bring back a hidden mascot.
 
 **Send to (Windows).** Turn on **Add Hatchling to Send to** in the settings window. Then right click any files in Explorer, choose **Send to**, then **Hatchling**. This also starts the app if it is closed.
 

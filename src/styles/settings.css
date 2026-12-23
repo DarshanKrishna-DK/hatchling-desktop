@@ -1102,3 +1102,13 @@ kbd {
     animation: none;
   }
 }
+
+.update-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.update-card .body { margin: 0; }
+.update-card:has(.primary) { border-color: var(--coral); }

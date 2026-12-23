@@ -196,7 +196,7 @@ fn settings_of(app: &AppHandle) -> Settings {
         screens: if cfg.screens == "one" { "one".into() } else { "all".into() },
         hide_dock: cfg.hide_dock,
         mac: cfg!(target_os = "macos"),
-        circle: cfg.circle.iter().filter(|id| config::CIRCLE_ACTIONS.contains(&id.as_str())).take(6).cloned().collect(),
+        circle: cfg.circle.iter().filter(|id| config::CIRCLE_ACTIONS.contains(&id.as_str())).take(7).cloned().collect(),
         circle_smart: cfg.circle_smart,
         circle_uses: cfg.circle_uses.clone(),
         watch: cfg.watch,
@@ -401,7 +401,7 @@ fn set_circle(app: AppHandle, pinned: Option<Vec<String>>, smart: Option<bool>) 
         if let Some(mut pinned) = pinned {
             pinned.retain(|id| config::CIRCLE_ACTIONS.contains(&id.as_str()));
             pinned.dedup();
-            pinned.truncate(6);
+            pinned.truncate(7);
             cfg.circle = pinned;
         }
         if let Some(smart) = smart {
@@ -826,7 +826,29 @@ fn on_menu(app: &AppHandle, id: &str) {
 
 // ---------- Updates (signed with the Tauri updater key, separate from OS code signing) ----------
 
+// Keep the Settings button synchronized with the signed updater used by the tray.
+#[tauri::command]
+fn update_status(app: AppHandle) -> serde_json::Value {
+    let st = state(&app);
+    let available = st.pending_update.lock().unwrap().as_ref().map(|u| u.version.clone());
+    json!({ "version": available, "busy": st.updating.load(Ordering::SeqCst) })
+}
+
+#[tauri::command]
+fn request_update(app: AppHandle, window: WebviewWindow, version: Option<String>) -> Result<(), String> {
+    if window.label() != SETTINGS {
+        return Err("Open Settings to check for updates.".into());
+    }
+    start_update(&app, Some(version));
+    Ok(())
+}
+
 fn set_update_text(app: &AppHandle, text: &str, enabled: bool) {
+    let _ = app.emit_to(SETTINGS, "desktop:update", json!({
+        "message": text,
+        "enabled": enabled,
+        "version": state(app).pending_update.lock().unwrap().as_ref().map(|u| u.version.clone()),
+    }));
     state(app).with_tray(|t| {
         let _ = t.update.set_text(text);
         let _ = t.update.set_enabled(enabled);
@@ -883,12 +905,30 @@ fn flash_update_text(app: &AppHandle, text: &str) {
 }
 
 fn on_update_clicked(app: &AppHandle) {
+    start_update(app, None);
+}
+
+// Tray uses the current action. Settings sends the exact version the user saw.
+// A check can never become an install when a background result arrives mid-click.
+fn start_update(app: &AppHandle, requested: Option<Option<String>>) {
     if state(app).updating.swap(true, Ordering::SeqCst) {
         return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        let pending = state(&app).pending_update.lock().unwrap().take();
+        let st = state(&app);
+        let mut slot = st.pending_update.lock().unwrap();
+        if let Some(expected) = requested {
+            if slot.as_ref().map(|u| u.version.as_str()) != expected.as_deref() {
+                let available = slot.is_some();
+                drop(slot);
+                state(&app).updating.store(false, Ordering::SeqCst);
+                set_update_text(&app, if available { "Install the update and restart" } else { "Check for updates" }, true);
+                return;
+            }
+        }
+        let pending = slot.take();
+        drop(slot);
         match pending {
             None => check_for_update(&app, true),
             Some(update) => {
@@ -912,9 +952,12 @@ fn spawn_update_checks(app: &AppHandle) {
         std::thread::sleep(Duration::from_secs(90));
         loop {
             let st = state(&app);
-            let busy = st.updating.load(Ordering::SeqCst) || st.pending_update.lock().unwrap().is_some();
-            if !busy {
-                check_for_update(&app, false);
+            if !st.updating.swap(true, Ordering::SeqCst) {
+                if st.pending_update.lock().unwrap().is_none() {
+                    check_for_update(&app, false);
+                }
+                st.updating.store(false, Ordering::SeqCst);
+                let _ = app.emit_to(SETTINGS, "desktop:checked", ());
             }
             std::thread::sleep(Duration::from_secs(6 * 60 * 60));
         }
@@ -1087,6 +1130,8 @@ pub fn run() {
             hit::drag_started,
             set_hide_tag,
             get_settings,
+            update_status,
+            request_update,
             set_mascot,
             open_link,
             new_hook_token,

@@ -47,7 +47,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
+          - platform: macos-15-intel
             args: "--target universal-apple-darwin"
             rust-targets: "aarch64-apple-darwin,x86_64-apple-darwin"
           - platform: windows-latest
@@ -83,7 +83,7 @@ jobs:
       # empty APPLE_CERTIFICATE or APPLE_SIGNING_IDENTITY as set, which would break ad-hoc mode.
       - name: Prepare Developer ID signing and notarization
         id: apple
-        if: matrix.platform == 'macos-latest'
+        if: runner.os == 'macOS'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -189,7 +189,7 @@ jobs:
       # staple the .dmg too, then replace the copy tauri-action uploaded. latest.json points at
       # the .app.tar.gz, so the updater is not affected.
       - name: Notarize and staple the macOS .dmg
-        if: matrix.platform == 'macos-latest' && steps.apple.outputs.mode == 'signed'
+        if: runner.os == 'macOS' && steps.apple.outputs.mode == 'signed'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.tauri.outputs.appVersion) }}
@@ -214,7 +214,7 @@ jobs:
           gh release upload "$TAG" "$RUNNER_TEMP/$NAME" --clobber --repo "$GITHUB_REPOSITORY"
 
       - name: Check the macOS signature
-        if: matrix.platform == 'macos-latest'
+        if: runner.os == 'macOS'
         env:
           MODE: ${{ steps.apple.outputs.mode }}
         run: |

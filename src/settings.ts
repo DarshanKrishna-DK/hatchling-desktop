@@ -15,7 +15,7 @@ import { initLofiSettings } from "./lofi/settings-section";
 import { initCalendarSettings } from "./planner/calendar-section";
 import { initPlannerSettings } from "./planner/settings-section";
 import { initHelperSettings } from "./helpers-settings";
-import { CIRCLE_ACTIONS, CIRCLE_NAMES } from "./circle";
+import { PINNABLE, pinsFor, CIRCLE_NAMES } from "./circle";
 import { getSettings, routeLinksToBrowser, type MascotEl, type SavedMascot, type Settings, type WatchStatus } from "./shared";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -529,7 +529,7 @@ const circleStatus = $("circle-status");
 const circleSmart = $<HTMLButtonElement>("circle-smart");
 const stayToggle = $<HTMLButtonElement>("stay-toggle");
 const dockToggle = $<HTMLButtonElement>("dock-toggle");
-const CIRCLE_MAX = 6;
+const CIRCLE_MAX = 7;
 /** The row to put the keyboard back on after the list is drawn again. */
 let circleFocus = -1;
 
@@ -594,14 +594,14 @@ function renderCircle() {
   if (!pinned.length) {
     const empty = document.createElement("li");
     empty.className = "circle-empty";
-    empty.textContent = "Nothing is pinned. Every action is behind the dots.";
+    empty.textContent = "Actions and More stay within reach.";
     circlePinned.append(empty);
   }
   if (circleFocus >= 0) (circlePinned.children[circleFocus] as HTMLElement | undefined)?.focus();
   circleFocus = -1;
   const full = pinned.length >= CIRCLE_MAX;
   circleMore.replaceChildren(
-    ...CIRCLE_ACTIONS.filter((id) => !pinned.includes(id)).map((id) => {
+    ...PINNABLE.filter((id) => !pinned.includes(id)).map((id) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "chip";
@@ -704,7 +704,7 @@ const calendar = initCalendarSettings();
 
 function apply(s: Settings) {
   const mascotChanged = !settings || s.mascotId !== settings.mascotId;
-  settings = s;
+  settings = { ...s, circle: pinsFor(s.circle) };
   const appVersion = $("app-version");
   appVersion.textContent = `Version ${s.version}`;
   appVersion.hidden = !s.version;
@@ -723,8 +723,38 @@ preview.addEventListener("hatchling:ready", () => {
   if (!previewId) currentName.textContent = (preview.recipe as { name?: string } | null)?.name ?? "your mascot";
 });
 
+async function initUpdates() {
+  const button = $<HTMLButtonElement>("update-action");
+  const status = $("update-status");
+  let version: string | null = null;
+  function draw(next: string | null, enabled: boolean, message?: string) {
+    version = next;
+    button.disabled = !enabled;
+    button.classList.toggle("primary", !!version);
+    button.textContent = version ? "Install and restart" : "Check for updates";
+    status.textContent = version ? `Version ${version} is available.` :
+      message && message !== "Check for updates" ? message : "Desktop updates";
+    if (message?.startsWith("Update failed")) status.textContent = message;
+  }
+  const failed = () => draw(version, true, "Update failed. Try again.");
+  async function refresh() {
+    const s = await invoke<{ version: string | null; busy: boolean }>("update_status");
+    draw(s.version, !s.busy, s.busy ? "Checking for updates…" : undefined);
+  }
+  await listen<{ version: string | null; enabled: boolean; message: string }>("desktop:update", ({ payload }) => {
+    draw(payload.version, payload.enabled, payload.message);
+  });
+  await listen("desktop:checked", () => void refresh().catch(failed));
+  button.addEventListener("click", () => {
+    button.disabled = true;
+    void invoke("request_update", { version }).catch(failed);
+  });
+  await refresh().catch(failed);
+}
+
 async function main() {
   apply(await getSettings());
+  void initUpdates();
   setStatus(DEFAULT_STATUS);
   await listen<Settings>("pet:settings", (e) => apply(e.payload));
   watchStatus = await invoke<WatchStatus>("get_watch_status");
@@ -742,7 +772,9 @@ async function main() {
   const goTo = (section: string | null) => {
     const card = section ? document.getElementById(`${section}-card`) : null;
     if (!card) return;
-    card.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    // Keep the installed version above the update button in view.
+    const target = section === "updates" ? $("app-version") : card;
+    target.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     card.animate([{ boxShadow: "0 0 0 0 rgb(255 90 60 / 0.45)" }, { boxShadow: "0 0 0 6px rgb(255 90 60 / 0)" }], { duration: 900, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
   };
   void invoke<string | null>("settings_section").then((s) => requestAnimationFrame(() => goTo(s))).catch(() => {});

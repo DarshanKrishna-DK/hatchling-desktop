@@ -225,25 +225,6 @@
 .feed .feed-item.pill:active {
   transform: translateX(-50%) scale(0.95);
 }
-.feed-key {
-  position: absolute;
-  top: -4px;
-  left: -4px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--paper);
-  color: var(--muted);
-  box-shadow: 0 0 0 1px rgb(17 17 16 / 0.12);
-  font-size: 9.5px;
-  font-weight: 650;
-  line-height: 16px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-.feed-item.primary .feed-key {
-  color: var(--coral-deep);
-}
 .feed-label {
   position: absolute;
   top: 31px;
@@ -804,18 +785,44 @@
   transform: translateX(-50%);
   width: 216px;
   max-height: 300px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  padding: 6px;
+  overflow: hidden;
+  padding: 7px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 2px;
   border-radius: 16px;
   background: var(--paper);
   box-shadow: var(--lift), 0 18px 34px -14px rgb(17 17 16 / 0.5);
   pointer-events: auto;
   animation: feed-list-in 320ms var(--spring) both;
+}
+.feed-ring[data-page="more"] .feed-list {
+  width: 174px;
+}
+.feed-ring[data-page="more"] .feed-scroll {
+  scrollbar-gutter: stable both-edges;
+}
+.feed-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #aaa398 transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  .feed-scroll { scrollbar-width: auto; scrollbar-color: auto; }
+  .feed-scroll::-webkit-scrollbar { width: 8px; }
+  .feed-scroll::-webkit-scrollbar-track { background: var(--paper-deep); border-radius: 12px; }
+  .feed-scroll::-webkit-scrollbar-thumb {
+    background: #afa89e;
+    border: 1px solid var(--paper-deep);
+    border-radius: 12px;
+  }
+  .feed-scroll::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+  .feed-scroll::-webkit-scrollbar-button { display: none; }
 }
 @keyframes feed-list-in {
   from {
@@ -832,8 +839,8 @@
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 8px 0 12px;
+  justify-content: flex-start;
+  padding: 0 12px;
   box-sizing: border-box;
   border-radius: 10px;
   background: none;
@@ -844,6 +851,11 @@
   text-align: left;
   transition: background-color 140ms var(--ease), color 140ms var(--ease);
 }
+.feed .feed-ring[data-page="more"] .feed-item.row {
+  justify-content: center;
+  text-align: center;
+  padding: 0 4px;
+}
 .feed .feed-item.row.focus {
   transform: none;
   background: var(--ink);
@@ -853,17 +865,6 @@
 .feed .feed-item.row:active {
   transform: scale(0.985);
 }
-.feed .feed-item.row .feed-key {
-  position: static;
-  flex: none;
-  background: rgb(17 17 16 / 0.06);
-  box-shadow: none;
-}
-.feed .feed-item.row.focus .feed-key {
-  background: rgb(251 250 248 / 0.18);
-  color: var(--paper);
-}
-
 /* ---------- The eye in a password field ---------- */
 .feed .feed-eye {
   width: 26px;
