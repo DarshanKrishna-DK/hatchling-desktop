@@ -3,7 +3,49 @@
 
 /* ---------- Clipboard helper ---------- */
 .feed-card.clip {
-  width: 300px;
+  width: 320px;
+  height: 248px;
+  display: flex;
+  flex-direction: column;
+}
+.clip-panel {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #aaa398 transparent;
+  overscroll-behavior: contain;
+}
+.clip-picture {
+  display: block;
+  width: 100%;
+  height: 118px;
+  object-fit: contain;
+  margin-top: 8px;
+  background: var(--paper-deep);
+  border-radius: 10px;
+}
+.clip-files {
+  margin: 8px 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+.clip-recent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin-top: 6px;
+}
+.feed .clip-recent button {
+  background: var(--paper-deep);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+.feed .clip-recent button:hover {
+  background: var(--line, #e4e0d8);
 }
 .feed-card.clip .feed-card-title svg {
   color: var(--muted);
@@ -43,6 +85,8 @@
 .feed .clip-chip:active {
   transform: scale(0.95);
 }
+.feed .clip-chip[aria-expanded="true"],
+.feed .clip-chip[aria-pressed="true"],
 .feed .clip-chip[aria-checked="true"] {
   background: var(--ink);
   color: var(--paper);
@@ -76,7 +120,7 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  max-height: 132px;
+  max-height: 112px;
   overflow: auto;
   scrollbar-width: thin;
   color: var(--ink);
@@ -86,13 +130,16 @@
   user-select: text;
   -webkit-user-select: text;
 }
+.clip-text:has(.clip-chips:not([hidden])) .clip-value {
+  max-height: 48px;
+}
 .clip-value.mono {
   font: 500 10.5px/1.5 "JetBrains Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
-.feed-card.colour .clip-out {
+.clip-text.colour .clip-out {
   align-items: center;
 }
-.feed-card.colour .clip-value {
+.clip-text.colour .clip-value {
   font-size: 12px;
 }
 .clip-note {
@@ -111,7 +158,7 @@
   display: block;
 }
 /* Copied: green for a moment, with a tick that pops in. */
-.feed .feed-card.copied .clip-copy {
+.feed .clip-text.copied .clip-copy {
   background: var(--green);
 }
 .feed-card.copied .clip-copy-icon svg {

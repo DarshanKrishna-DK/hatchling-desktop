@@ -780,7 +780,7 @@ export function initFeed(host: FeedHost) {
       focus: focusItem(reopen),
       summary: { label: "Today", hint: "What we did today", icon: "sun", run: () => host.open("summary") },
       workbench: { label: "Workbench", hint: MAC ? "Frame a screenshot, edit a photo" : "Sign a PDF, frame a screenshot, edit a photo", icon: "bench", run: () => void openBench("frame") },
-      clipboard: { label: "Clipboard", hint: "Tidy the text you copied", icon: "clipboard", run: () => host.act("clipboard") },
+      clipboard: { label: "Clipboard", hint: "See what you copied", icon: "clipboard", run: () => host.act("clipboard") },
       screenshot: { label: "Screenshot", hint: "Pick an area of the screen", icon: "camera", run: act("screenshot") },
       wave: { label: "Wave", hint: "Say hello", icon: "wave", run: act("wave") },
       dance: { label: "Dance", hint: "A little dance", icon: "dance", run: act("dance") },

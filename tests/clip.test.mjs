@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   choices,
+  previewChoices,
   cleanUrl,
   count,
   countLine,
@@ -20,6 +21,15 @@ import {
   trimSpaces,
   upper,
 } from "../src/clip/transforms.ts";
+
+test("Clipboard opens on the exact original and keeps the full value beyond the preview limit", () => {
+  for (const raw of ["   AbC  \r\n", "https://example.org/?utm_source=test", '{"id": 42}', "#AbC", "x".repeat(4100)]) {
+    const [first, ...tools] = previewChoices(raw, 4000).list;
+    assert.equal(first.id, "original");
+    assert.equal(first.result, raw);
+    assert.deepEqual(tools, choices(raw).list);
+  }
+});
 
 test("JSON is laid out with keys in order and numbers as written", () => {
   const raw = '{"b":1.50,"a":[1,2,{"big":12345678901234567890}],"e":{},"l":[],"s":"x, y: {z}"}';

@@ -425,6 +425,16 @@ export interface Choice {
   mono?: boolean;
 }
 
+/** A preview always starts with the exact text, even for links and formatted data. */
+export function previewChoices(text: string, limit: number) {
+  const offer = choices(text);
+  const original: Choice = {
+    id: "original", label: "Original", result: text,
+    note: text.length > limit ? "Preview only. Copies full text." : "Unchanged",
+  };
+  return { ...offer, list: [original, ...offer.list] };
+}
+
 /** What the copied text looks like, and what can be done with it, most useful first. */
 export function choices(text: string): { kind: "json" | "url" | "colour" | "text"; title: string; list: Choice[] } {
   if (isJson(text)) {

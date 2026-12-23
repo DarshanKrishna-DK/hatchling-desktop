@@ -1142,6 +1142,7 @@ pub fn run() {
             count_action,
             feeding::feed_circle,
             clip::clip_read,
+            clip::clip_recent_text,
             shot::shot_start,
             shot::shot_frame,
             shot::shot_take,

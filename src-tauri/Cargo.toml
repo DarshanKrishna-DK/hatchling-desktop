@@ -1,6 +1,6 @@
 [package]
 name = "hatchling-desktop"
-version = "0.5.5"
+version = "0.5.6"
 description = "Hatchling Desktop: your Hatchling mascot at the edge of your screen"
 authors = ["Hatchling"]
 edition = "2024"
@@ -84,6 +84,7 @@ opus-pure = "0.2"
 # and the Send to entry (UI_Shell), and the shape of the mascot window (Graphics_Gdi).
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
+  "ApplicationModel_DataTransfer",
   "Data_Pdf",
   "Foundation",
   "Foundation_Collections",

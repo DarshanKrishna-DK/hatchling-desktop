@@ -90,7 +90,7 @@ The circle and the cards it opens stay open while you work in other apps; nothin
 
 Made files go to Downloads or the folder you picked for results. When results go next to the file, they go to `Documents\Hatchling`, as there is no file to put them next to.
 
-**Clipboard** helps with the text you copied. Your clipboard is read once, when you pick Clipboard, and never in the background. The card offers what fits what you copied:
+**Clipboard** shows your copied text as it is, a picture preview or the names of copied files. Choose **Refresh** to read it again. On Windows, **Recent text** reads up to ten recent text items from Windows clipboard history if you have enabled it. Hatchling does not monitor your clipboard or keep its own history. Choose **Text tools** for these options.
 
 | You copied | What you can do |
 | --- | --- |
@@ -99,7 +99,7 @@ Made files go to Downloads or the folder you picked for results. When results go
 | A colour (`#ff5a3c`, `rgb(...)`, `hsl(...)`) | See it, and get it as HEX, RGB or HSL |
 | Any other text | Tidy spaces, Sentence case, Title Case, UPPER, lower, or count the words, characters and lines |
 
-Nothing goes back to the clipboard until you click **Copy result**.
+Choose **Copy original** or **Copy result** to put text on your clipboard. Previewing an item leaves the clipboard unchanged.
 
 **Screenshot** takes a picture of the screen. Your mascot steps out of the way, the screen dims, and you drag over the part you want, or click **Whole screen** (Enter does the same). Esc cancels. The picture is saved as a PNG in `Pictures\Hatchling`, with the date and time in its name, and copied, ready to paste. Your mascot snaps it with a flash and hands you a card: **Open folder**, **Open**, **Copy again**, or drag the card into any app. With more than one screen, each screen gets its own window and you can pick on any of them. To start screenshots from the keyboard, turn on **Take a screenshot with a shortcut** in the settings window under **Screenshots** (Ctrl + Alt + S to start with, and you can change it). It is off until you turn it on. Screenshots work on Windows and macOS. On macOS, the system screenshot picker opens and may request Screen Recording permission.
 

@@ -1,15 +1,16 @@
 /**
- * Clipboard helper: the card above the mascot. It shows what was copied (read once, when the
- * helper was opened), offers the actions that fit it, and puts a result on the clipboard only
- * when Copy result is clicked.
+ * Clipboard previews are read on demand. Only a Copy button writes to the clipboard.
  */
 import { invoke } from "@tauri-apps/api/core";
 import "../styles/helpers.css";
 import { icon } from "../feed-icons";
-import { choices, type Choice } from "./transforms";
+import { previewChoices, type Choice } from "./transforms";
 
 /** What the clipboard held when the helper opened (see src-tauri/src/clip.rs). */
-export type Clip = { kind: "text"; text: string } | { kind: "tooLong"; chars: number } | { kind: "files"; count: number } | { kind: "image" } | { kind: "empty" };
+export type Clip = { kind: "text"; text: string } | { kind: "tooLong"; chars: number }
+  | { kind: "files"; count: number; names: string[] }
+  | { kind: "image"; width: number; height: number; preview: string | null }
+  | { kind: "empty" } | { kind: "unavailable" };
 
 export interface CardUi {
   closeButton(): HTMLButtonElement;
@@ -29,7 +30,7 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): 
 
 /** Read the clipboard now: the user just asked for the helper. */
 export async function readClip(): Promise<Clip> {
-  return invoke<Clip>("clip_read").catch(() => ({ kind: "empty" }) as Clip);
+  return invoke<Clip>("clip_read").catch(() => ({ kind: "unavailable" }) as Clip);
 }
 
 function head(title: string, ui: CardUi) {
@@ -40,32 +41,110 @@ function head(title: string, ui: CardUi) {
   return row;
 }
 
-/** Nothing the helper can work on: say what is there and what to do. */
-function noText(clip: Exclude<Clip, { kind: "text" }>, ui: CardUi): HTMLDivElement {
+export function buildClipCard(initial: Clip, ui: CardUi, sound: (name: "click" | "error", volume: number) => void): HTMLDivElement {
   const card = h("div", "feed-card clip");
   card.setAttribute("role", "group");
   card.setAttribute("aria-label", "Clipboard");
-  const [title, line] =
-    clip.kind === "empty"
-      ? ["Nothing copied", "Copy some text, then ask me again."]
-      : clip.kind === "image"
-        ? ["A picture", "There is a picture on your clipboard. I can help with text, links, JSON and colours."]
-        : clip.kind === "files"
-          ? [clip.count === 1 ? "A file" : `${clip.count} files`, "There are files on your clipboard. Use Paste in the circle to feed them to me."]
-          : ["Too long", `That is ${clip.chars.toLocaleString("en-US")} characters. I can help with up to a million.`];
-  card.append(head(title, ui), h("p", "clip-empty", line));
+  const bar = h("div", "clip-chips");
+  const panel = h("div", "clip-panel");
+  const refresh = h("button", "clip-chip", "Refresh");
+  const recent = h("button", "clip-chip", "Recent text");
+  refresh.type = recent.type = "button";
+  refresh.title = "Read the current clipboard again";
+  recent.title = "Read recent text from Windows clipboard history";
+  const tools = h("button", "clip-chip", "Text tools");
+  tools.type = "button";
+  bar.append(refresh);
+  if (/Win/i.test(navigator.platform)) bar.append(recent);
+  bar.append(tools);
+  card.append(head("Clipboard", ui), bar, panel);
+  let request = 0;
+
+  function display(clip: Clip, fromHistory = false) {
+    panel.replaceChildren();
+    panel.scrollTop = 0;
+    tools.hidden = clip.kind !== "text";
+    tools.setAttribute("aria-expanded", "false");
+    tools.onclick = null;
+    const note = (text: string) => panel.append(h("p", "clip-empty", text));
+    recent.setAttribute("aria-pressed", String(fromHistory));
+    refresh.textContent = fromHistory ? "Current item" : "Refresh";
+    switch (clip.kind) {
+      case "text":
+        panel.append(textView(clip.text, ui, sound, tools));
+        break;
+      case "image": {
+        if (clip.preview) {
+          const image = h("img", "clip-picture");
+          image.alt = "Copied image";
+          image.src = clip.preview;
+          panel.append(image);
+        }
+        note(`Image · ${clip.width} × ${clip.height} pixels`);
+        break;
+      }
+      case "files": {
+        const names = h("ul", "clip-files");
+        for (const name of clip.names) names.append(h("li", "", name));
+        if (clip.count > clip.names.length) names.append(h("li", "", `+${clip.count - clip.names.length} more`));
+        panel.append(names);
+        note("Choose Paste in the circle to work with these files.");
+        break;
+      }
+      case "empty": note("Nothing copied yet. Copy an item, then choose Refresh."); break;
+      case "unavailable": note("Could not read the clipboard. Try Refresh."); break;
+      case "tooLong": note(`This item has ${clip.chars.toLocaleString()} characters. Preview supports up to a million.`); break;
+    }
+    requestAnimationFrame(() => ui.refit());
+  }
+
+  refresh.onclick = async () => {
+    const id = ++request;
+    const clip = await readClip();
+    if (id === request && card.isConnected) display(clip);
+  };
+  recent.onclick = async () => {
+    const id = ++request;
+    tools.hidden = true;
+    tools.onclick = null;
+    refresh.textContent = "Current item";
+    recent.setAttribute("aria-pressed", "true");
+    panel.replaceChildren(h("p", "clip-empty", "Reading Windows clipboard history…"));
+    try {
+      const items = await invoke<string[]>("clip_recent_text");
+      if (id !== request || !card.isConnected) return;
+      panel.replaceChildren(h("p", "clip-empty", items.length ? "Choose a recent item to preview it." : "No recent text in Windows clipboard history."));
+      const list = h("div", "clip-recent");
+      for (const text of items) {
+        const entry = h("button", "", text.slice(0, 160));
+        entry.type = "button";
+        entry.onclick = () => display({ kind: "text", text }, true);
+        list.append(entry);
+      }
+      panel.append(list);
+    } catch (error) {
+      if (id !== request || !card.isConnected) return;
+      panel.replaceChildren(h("p", "clip-empty", String(error)));
+    }
+    ui.refit();
+  };
+  display(initial);
   return card;
 }
 
-export function buildClipCard(clip: Clip, ui: CardUi, sound: (name: "click" | "error", volume: number) => void): HTMLDivElement {
-  if (clip.kind !== "text") return noText(clip, ui);
-  const copiedText = clip.text;
-  const offer = choices(copiedText);
-  const card = h("div", `feed-card clip ${offer.kind}`);
+function textView(copiedText: string, ui: CardUi, sound: (name: "click" | "error", volume: number) => void, tools: HTMLButtonElement): HTMLDivElement {
+  const offer = previewChoices(copiedText, SHOW_MAX);
+  const card = h("div", `clip-text ${offer.kind}`);
   card.setAttribute("role", "group");
   card.setAttribute("aria-label", `Clipboard: ${offer.title}`);
 
   const chips = h("div", "clip-chips");
+  chips.hidden = true;
+  tools.onclick = () => {
+    chips.hidden = !chips.hidden;
+    tools.setAttribute("aria-expanded", String(!chips.hidden));
+    if (chips.hidden) show(offer.list[0]);
+  };
   chips.setAttribute("role", "radiogroup");
   chips.setAttribute("aria-label", "What to do");
   const out = h("div", "clip-out");
@@ -88,7 +167,7 @@ export function buildClipCard(clip: Clip, ui: CardUi, sound: (name: "click" | "e
   function copied(on: boolean) {
     card.classList.toggle("copied", on);
     copyIcon.replaceChildren(icon(on ? "check" : "copy", 14));
-    copyLabel.textContent = on ? "Copied" : "Copy result";
+    copyLabel.textContent = on ? "Copied" : current.id === "original" ? "Copy original" : "Copy result";
   }
 
   function show(c: Choice) {
@@ -131,8 +210,6 @@ export function buildClipCard(clip: Clip, ui: CardUi, sound: (name: "click" | "e
     });
     chips.append(b);
   }
-  // Only one thing to offer (a link): no chips to pick from.
-  if (offer.list.length < 2) chips.hidden = true;
 
   copy.addEventListener("click", () => {
     const text = current.result;
@@ -148,13 +225,13 @@ export function buildClipCard(clip: Clip, ui: CardUi, sound: (name: "click" | "e
         sound("error", 0.25);
         copyLabel.textContent = "Could not copy";
         window.clearTimeout(resetTimer);
-        resetTimer = window.setTimeout(() => (copyLabel.textContent = "Copy result"), 1800);
+        resetTimer = window.setTimeout(() => copied(false), 1800);
       });
   });
 
   const foot = h("div", "feed-card-foot");
   foot.append(note, copy);
-  card.append(head(offer.title, ui), chips, out, foot);
+  card.append(out, chips, foot);
   show(current);
   return card;
 }
