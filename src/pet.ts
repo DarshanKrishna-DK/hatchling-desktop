@@ -1145,10 +1145,15 @@ async function swapTo(id: string | null) {
   if (swappingTo !== id) return;
   swappingTo = undefined;
   el.getAnimations().forEach((a) => a.cancel());
-  el.animate(
+  const reveal = el.animate(
     soft ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: "scale(0.55)", opacity: 0 }, { transform: "scale(1.08)", opacity: 1, offset: 0.6 }, { transform: "scale(0.98)", offset: 0.82 }, { transform: "scale(1)", opacity: 1 }],
     { duration: soft ? 220 : 520, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
   );
+  // The engine may measure the stage while the outgoing animation is scaled down.
+  // Restore its full layout resolution after the reveal, including its render targets.
+  void reveal.finished.then(() => {
+    if (currentId === id && swappingTo === undefined) syncPixelRatio();
+  }).catch(() => {});
   if (!soft) sound("sparkle", 0.3);
   bump(1600);
   for (const ms of [300, 900]) window.setTimeout(() => hit.refresh(), ms);
@@ -1174,11 +1179,18 @@ function syncPixelRatio() {
   const r = s?.renderer;
   if (!s || !r || !s.resize) return;
   const want = wantRatio();
-  if (Math.abs(r.getPixelRatio() - want) < 0.001) return;
-  r.setPixelRatio(want);
   const canvas = el.shadowRoot?.querySelector("canvas");
-  const box = canvas?.getBoundingClientRect();
-  if (box && box.width && box.height) s.resize(box.width, box.height);
+  const wrap = el.shadowRoot?.querySelector<HTMLElement>(".wrap");
+  const width = wrap?.clientWidth ?? 0;
+  const height = wrap?.clientHeight ?? 0;
+  if (!canvas || !width || !height) return;
+  const ratioChanged = Math.abs(r.getPixelRatio() - want) >= 0.001;
+  const sizeChanged = Math.abs(canvas.width - width * want) > 1 ||
+    Math.abs(canvas.height - height * want) > 1;
+  if (!ratioChanged && !sizeChanged) return;
+  if (ratioChanged) r.setPixelRatio(want);
+  // Layout dimensions exclude CSS transforms from hatching and switching.
+  s.resize(width, height);
   s.renderFrame();
   hitSoon(40);
 }
